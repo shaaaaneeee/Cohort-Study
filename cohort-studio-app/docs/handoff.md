@@ -5,7 +5,7 @@ up. It says what exists, where it stands, why it is built this way, and what
 is left. The other docs go into detail:
 
 - How the server works: [`../README.md`](../README.md)
-- Who is in a study, and the Singapore cut-offs: [`../../skills/cohort-definition/SKILL.md`](../../skills/cohort-definition/SKILL.md)
+- Who is in a study, and the Singapore cut-offs: `skills/cohort-definition/SKILL.md` in the private repo `cohort-builder-test`
 - Deploying, connecting agents, moving to Healix: [`databricks-app.md`](databricks-app.md)
 - How Genie One uses the tools: [`genie-evaluation.md`](genie-evaluation.md)
 
@@ -98,7 +98,8 @@ Databricks publishes an open-source agent skill (`vital-skills`,
 `cohort-builder`) that builds patient cohorts from coded clinical data. It was
 reviewed and tested in December 2026 in a separate private repo
 (`cohort-builder-test`), which holds a trimmed copy, the test data and the
-findings.
+findings. That repo is also where our own **cohort-definition** skill lives
+(`skills/cohort-definition`), next to the Databricks one.
 
 What matters for this project:
 

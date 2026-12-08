@@ -25,7 +25,7 @@ cohort, review, ask the user, check and confirm, then run.
 
 The work is split in two, to keep this server small:
 
-- **The cohort-definition skill** ([`../skills/cohort-definition`](../skills/cohort-definition/SKILL.md))
+- **The cohort-definition skill** (`skills/cohort-definition` in the private repo `cohort-builder-test`)
   decides *who is in the study*: age, demographics, conditions and lab values.
   It teaches the agent to ask instead of guessing, to check each value's
   spelling with `list_values`, and to offer Singapore cut-offs for vague lab

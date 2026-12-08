@@ -85,12 +85,16 @@ The secret expires: before then, generate a new one and update the connection.
 
 ## 2b. Add the cohort-definition skill
 
-The skill (`skills/cohort-definition` in this repo) tells the agent how to
+The skill (`skills/cohort-definition` in the private repo `cohort-builder-test`) tells the agent how to
 define who is in the study and which Singapore cut-offs to offer. It is
 instructions only, so it works in Genie Code and Genie One.
 
-- **Genie Code:** settings → Customizations → Skills → add the repo's
-  `skills` folder from the Git folder as a skills location.
+- **Pull it:** Workspace → Create → Git folder → the `cohort-builder-test`
+  repo (a private repo needs GitHub linked under Settings → Linked accounts).
+- **Genie Code:** settings → Customizations → Skills → add that Git folder's
+  `skills` folder as a skills location. It also holds `cohort-builder`, the
+  Databricks skill this one was adapted from: switch that one off, or Genie
+  may follow it and write its own analysis instead of calling this server.
 - **Genie One:** Customizations → Skills → Upload skills → the
   `cohort-definition` folder. Genie One and Genie Code share the user's
   skills folder, so adding it once may already show it in both; check that it
@@ -123,7 +127,7 @@ Every line to change is marked `HEALIX` (search for it):
 | --- | --- |
 | `backend/app.yaml` | `CORS_ORIGINS`: the new workspace URL |
 | `backend/config/mapping.yaml` | The `workspace.cohort.` prefix on the five tables; with real data, also the marked column names and coverage dates |
-| `skills/cohort-definition/references/singapore-thresholds.md` | With real data: add the lab table's spelling of each test to its names, and check the units |
+| `skills/cohort-definition/references/singapore-thresholds.md` (skill repo) | With real data: add the lab table's spelling of each test to its names, and check the units |
 | `backend/requirements.txt` | If packages come from an internal mirror: its `--index-url` as the first line (in that workspace's copy only, never committed) |
 | `notebooks/load_synthetic_data.py` | The catalog and schema widgets (synthetic data only) |
 

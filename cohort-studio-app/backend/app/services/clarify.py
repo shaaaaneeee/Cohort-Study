@@ -8,7 +8,7 @@ option carries the change it makes to the draft, so the agent can apply the
 answer without guessing at the schema.
 
 Who is in the study (age, conditions, lab values and their cut-offs) is not
-asked here: the cohort-definition skill (skills/cohort-definition) covers
+asked here: the cohort-definition skill (in the cohort-builder-test repo) covers
 it, so this server stays about the study design and the analysis.
 
 summary() describes a finished draft in plain words, for the user to confirm,
