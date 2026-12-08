@@ -83,15 +83,10 @@ def create_app(
             CORSMiddleware,
             allow_origins=settings.cors_origins,
             allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
-            allow_headers=[
-                "Content-Type",
-                "Accept",
-                "Authorization",
-                "X-Request-ID",
-                "Mcp-Session-Id",
-                "Mcp-Protocol-Version",
-                "Last-Event-ID",
-            ],
+            # Any request header: Genie Code sends Databricks headers beyond the
+            # MCP ones (a fixed list gave "400 Disallowed CORS headers" on the
+            # preflight). Origins stay limited to the workspace.
+            allow_headers=["*"],
             allow_credentials=True,
             expose_headers=["X-Request-ID", "Mcp-Session-Id"],
             max_age=600,
