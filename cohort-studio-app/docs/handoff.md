@@ -5,7 +5,7 @@ up. It says what exists, where it stands, why it is built this way, and what
 is left. The other docs go into detail:
 
 - How the server works: [`../README.md`](../README.md)
-- Who is in a study, and the Singapore cut-offs: `skills/cohort-definition/SKILL.md` in the private repo `cohort-builder-test`
+- Who is in a study, and the Singapore cut-offs: `skills/cohort-definition/SKILL.md` in the repo `cohort-builder-test`
 - Deploying, connecting agents, moving to Healix: [`databricks-app.md`](databricks-app.md)
 - How Genie One uses the tools: [`genie-evaluation.md`](genie-evaluation.md)
 
@@ -32,7 +32,7 @@ ratio 0.70) and a planted selection bias the analysis has to remove.
 | Genie Code and AI Playground connection | Done |
 | Genie One connection (through Unity Gateway) | Done; 10-question evaluation in [`genie-evaluation.md`](genie-evaluation.md) |
 | Move to Healix | **Waiting** on access. The backend has been copied into the Healix repository; every line to change is marked `HEALIX` |
-| Cohort-definition skill (who is in the study, Singapore cut-offs) | **Built, not yet tested on Databricks.** Instructions only, so it also works in Genie One; see the README, *The server and the skill* |
+| Cohort-definition skill (who is in the study, Singapore cut-offs) | Done and tested in Genie Code (8 Dec 2026): asks for every cut-off, re-asks skipped questions, runs only on an explicit yes. Instructions only, so it also works in Genie One; see the README, *The server and the skill* |
 | Lab results in the data (HbA1c, BP, LDL, BMI, eGFR) | Done in the synthetic data and the mapping; the server checks lab criteria |
 | Automated tests on `main` | **Not on `main`.** The test suite is on `archive/mcp-with-postgres-tests` |
 
@@ -96,7 +96,7 @@ ruff check . && ruff format --check . && mypy
 
 Databricks publishes an open-source agent skill (`vital-skills`,
 `cohort-builder`) that builds patient cohorts from coded clinical data. It was
-reviewed and tested in December 2026 in a separate private repo
+reviewed and tested in December 2026 in a separate repo
 (`cohort-builder-test`), which holds a trimmed copy, the test data and the
 findings. That repo is also where our own **cohort-definition** skill lives
 (`skills/cohort-definition`), next to the Databricks one.
