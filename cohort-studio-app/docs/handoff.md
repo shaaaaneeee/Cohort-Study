@@ -148,6 +148,38 @@ What matters for this project:
 - **Old feature branches.** Branches such as `feat/*`, `fix/*`, `docs/*` and
   `chore/*` are already merged and can be deleted once nobody needs them.
 
+### Issues we faced when testing (Genie Code + skill, Dec 2026)
+
+- **"Failed to fetch" (fixed).** Genie Code calls the app from the browser,
+  and the CORS check rejected its extra headers (`OPTIONS /mcp` → 400
+  "Disallowed CORS headers"). Fixed by allowing any request header; origins
+  are still limited to the workspace (`app/main.py`). After a fix, pull the
+  Git folder before redeploying, or the app keeps the old code.
+- **Stale skill copy (fixed).** Genie loaded an old copy of the skill (five
+  rules instead of eight), so it picked its own cut-off. Load the skill from
+  the `cohort-builder-test` Git folder, not a copied or uploaded one, and pull
+  after every change. Quick check: ask Genie to quote rule 8.
+- **Skipped questions taken as consent (fixed in the skill).** With the old
+  skill, skipping a question made Genie choose "defaults" and run. Rules 1
+  and 8 now say a skipped answer is not a choice and `run_study` needs an
+  explicit yes. Retested: it asks again, does not widen a too-small cohort on
+  its own, and waits for "yes". Limit: the confirmation code only proves
+  `check_study` ran; the skill, not the server, enforces the user's yes.
+- **Different choices, different answers.** Two runs of the same question
+  gave OR 0.96 (any ED visit, age and gender) and RR 2.37 (ED visit count,
+  plus prior ED visits). Same design gives the same result, so the server is
+  reproducible; the choices are what change the answer.
+- **Intermittent "Failed to generate OAuth token" (open).** Sometimes
+  Genie Code cannot get a sign-in token for the app; the call never reaches
+  the server (no `POST /mcp` in the logs). Refreshing the page fixes it.
+  Not fixable in our code; recheck on Healix and raise with Databricks if it
+  persists.
+- **Security scan "12 critical" (false positive).** The Apps scanner flags
+  SQL built with f-strings in `app/db/queries.py` and one error message in
+  `app/analysis/validation.py`. Names pass the `name()` allow-list from
+  `mapping.yaml`, values are query parameters and operators come from a fixed
+  lookup. Mark them ignored with that reason.
+
 ## 8. Suggested next steps
 
 To be agreed with the supervisor; listed in a sensible order.
