@@ -17,7 +17,7 @@ from typing import Any
 import pandas as pd
 
 from app.core.mapping import PERSON_SOURCE, Mapping, Source
-from app.schemas.study import FeatureSpec, StudySpec, feature_columns
+from app.schemas.study import MEASURE_AGGREGATIONS, FeatureSpec, StudySpec, feature_columns
 
 # Returns the allowed values of one dimension, given (source name, column).
 # The repository's dimension_values method has this signature.
@@ -99,6 +99,7 @@ def validate_study(
         issues += _check_timing(feature)
         issues += _check_aggregation(feature)
         issues += _check_periods(feature)
+        issues += _check_measurements(feature, source)
 
     issues += _check_names(study, mapping)
     issues += _check_outcome_count(study)
@@ -328,6 +329,41 @@ def _check_timing(f: FeatureSpec) -> list[dict]:
                     f.name,
                 )
             )
+    return issues
+
+
+def _check_measurements(f: FeatureSpec, source: Source) -> list[dict]:
+    """A feature on a measurements source (lab results) must name one test and summarise it.
+
+    Readings of different tests share one value column, so averaging without
+    a single test would mix HbA1c with blood pressure. Counting readings says
+    how often a patient was tested, not what the result was.
+    """
+    if source.kind != "measurements":
+        return []
+    issues = []
+    assert source.test is not None  # the mapping requires it for measurements sources
+    tests = f.filters.get(source.test, [])
+    if len(tests) != 1:
+        issues.append(
+            issue(
+                "error",
+                "one_test_required",
+                f"A {source.label or source.name} feature must filter '{source.test}' to exactly "
+                f"one test (it has {len(tests)}).",
+                f.name,
+            )
+        )
+    if f.aggregation not in MEASURE_AGGREGATIONS:
+        issues.append(
+            issue(
+                "error",
+                "measurement_aggregation",
+                f"A {source.label or source.name} feature must average or take the maximum of a "
+                f"result (mean or max), not '{f.aggregation}'.",
+                f.name,
+            )
+        )
     return issues
 
 

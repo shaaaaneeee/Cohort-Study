@@ -2,6 +2,7 @@
 
 from typing import Any, get_args
 
+from app.core import thresholds
 from app.core.mapping import Mapping
 from app.schemas.study import AGGREGATIONS, FeatureSpec, Periodise, Window
 
@@ -31,6 +32,8 @@ def catalogue(mapping: Mapping) -> dict[str, Any]:
                 "coverage": {"start": source.coverage.start, "end": source.coverage.end},
                 "dimensions": dimensions,
                 "measures": measures,
+                "kind": source.kind,
+                "test": source.test,
             }
         )
     return {
@@ -39,6 +42,8 @@ def catalogue(mapping: Mapping) -> dict[str, Any]:
         "person_attributes": mapping.person.attributes,
         "person_covariates": ["age", *mapping.person.attributes],
         "sources": sources,
+        # Cut-offs offered for lab-value criteria; review_study asks the user to pick one.
+        "lab_thresholds": thresholds.describe(),
         "aggregations": [
             {"name": name, "description": description} for name, description in AGGREGATIONS.items()
         ],

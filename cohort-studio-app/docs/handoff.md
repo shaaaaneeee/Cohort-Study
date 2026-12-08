@@ -1,6 +1,6 @@
 # Handoff: Cohort Studio
 
-Last updated: 8 December 2026. Read this first if you are picking the project
+Last updated: 8 December 2026 (lab criteria added). Read this first if you are picking the project
 up. It says what exists, where it stands, why it is built this way, and what
 is left. The other docs go into detail:
 
@@ -31,7 +31,7 @@ ratio 0.70) and a planted selection bias the analysis has to remove.
 | Genie Code and AI Playground connection | Done |
 | Genie One connection (through Unity Gateway) | Done; 10-question evaluation in [`genie-evaluation.md`](genie-evaluation.md) |
 | Move to Healix | **Waiting** on access. The backend has been copied into the Healix repository; every line to change is marked `HEALIX` |
-| Lab-value criteria (e.g. "uncontrolled HbA1c") | **Not started.** The data has no lab table yet; see section 7 |
+| Lab-value criteria (e.g. "uncontrolled HbA1c") | **Built, not yet tested on Databricks.** Synthetic lab table, Singapore cut-off registry, and `review_study` asks which cut-off; see the README, *Lab-value criteria* |
 | Automated tests on `main` | **Not on `main`.** The test suite is on `archive/mcp-with-postgres-tests` |
 
 ## 3. How it got here
@@ -44,6 +44,7 @@ ratio 0.70) and a planted selection bias the analysis has to remove.
 | Nov 2026 | Added the clarification layer (`review_study`, `check_study` with a confirmation code, `run_study` that needs the code) | Stop the agent assuming details the user never chose |
 | Nov 2026 | Trimmed `main` to what runs on Databricks; removed the `mcp` package (blocked) and wrote a small MCP layer (`app/mcp_protocol.py`) | Prepare for Healix, which has stricter package rules |
 | Dec 2026 | Reviewed Databricks' open-source cohort-builder agent skill and adapted it to Singapore guidelines | See section 6 |
+| Dec 2026 | Brought the skill's threshold registry into the MCP: a synthetic lab table, Singapore cut-offs, and a cut-off question in `review_study` | Lab criteria are the main gap the review found |
 
 Earlier versions are kept on branches, not deleted:
 `archive/web-app-and-assistant` (the web app and its study assistant) and
@@ -58,6 +59,10 @@ Earlier versions are kept on branches, not deleted:
 - **No unmatched comparisons.** A raw members-vs-non-members comparison mostly
   shows who enrols (sicker patients), not what the programme does. The tools
   refuse it and offer the matched study instead.
+- **Cut-offs are offered, never chosen.** Lab criteria come back from
+  `review_study` with Singapore cut-offs as options, and `check_study` refuses
+  a lab criterion without one. A patient with no reading in the window fails
+  the criterion rather than counting as 0.
 - **One config file per dataset.** `backend/config/mapping.yaml` names every
   table and column, so moving to new data means editing the mapping, not the
   code.
@@ -93,7 +98,7 @@ What matters for this project:
 
 - **Same core idea as ours:** the agent calls vetted code and asks the user
   before choosing anything ambiguous.
-- **What it has that we don't:** a **clinical threshold registry** that turns
+- **What it had that we didn't:** a **clinical threshold registry** (now built into the MCP, December 2026) that turns
   vague terms ("uncontrolled HbA1c", "obese") into cut-offs the user picks
   from, and a **post-build check** that no patient was wrongly included or
   left out.
@@ -114,10 +119,12 @@ What matters for this project:
   descriptions steer Genie One to the tools, but it is not guaranteed; see
   question 9 in [`genie-evaluation.md`](genie-evaluation.md) (defaults stated
   after running rather than before).
-- **No lab data.** The synthetic data has patients, chronic conditions, ED
-  attendances and programme membership only, so lab-value criteria cannot be
-  expressed yet. Adding them needs a lab table in the data and the mapping
-  first.
+- **Lab criteria use the mean of the last 12 months.** A patient with no
+  reading in that window is left out. Clinicians often use the most recent
+  reading instead; that would need a new "latest value" aggregation.
+- **Lab test names and units must match.** Real data must spell each test as
+  one of the `names` in `app/core/thresholds.py` and store it in the listed
+  unit (LDL in mmol/L), or the cut-offs will not be offered or will be wrong.
 - **Synthetic data only.** Real data will need the column names, coverage
   dates and diagnosis coding confirmed (ICD-9, ICD-10 or free text).
 - **Credentials expire.** The Genie One connection signs in with a service
@@ -139,9 +146,10 @@ To be agreed with the supervisor; listed in a sensible order.
 2. **Real-data mapping:** confirm the tables and columns for each role in
    `mapping.yaml`, how diagnoses are coded, and how values such as sex are
    spelled.
-3. **Lab criteria:** if Healix has lab results, add a lab source to the
-   mapping and a Singapore threshold registry like the skill's, with
-   `review_study` asking the user which cut-off to use.
+3. **Lab criteria:** test the new lab criteria on Databricks (the test in
+   [`databricks-app.md`](databricks-app.md) section 3), then map Healix's lab
+   table, if it has one, and check its test names and units against
+   `app/core/thresholds.py`.
 4. **Post-build check:** after building the cohort, confirm every member meets
    the criteria and no eligible patient was left out.
 5. **Tests:** bring the test suite back from `archive/mcp-with-postgres-tests`

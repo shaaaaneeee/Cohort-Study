@@ -2,8 +2,8 @@
 # MAGIC %md
 # MAGIC # Load the synthetic cohort data
 # MAGIC
-# MAGIC Writes the four tables the MCP server reads (`master_patient`,
-# MAGIC `chronic_conditions`, `ed_episodes`, `program_members`) into
+# MAGIC Writes the five tables the MCP server reads (`master_patient`,
+# MAGIC `chronic_conditions`, `ed_episodes`, `program_members`, `lab_results`) into
 # MAGIC `<catalog>.<schema>`, replacing any that are already there. The data is
 # MAGIC made up, with a planted programme effect (rate ratio 0.70) and a planted
 # MAGIC selection bias, from `backend/app/seed/synthetic.py`.
@@ -44,7 +44,7 @@ from pyspark.sql import functions as F  # noqa: E402
 from app.seed import synthetic  # noqa: E402
 
 tables = synthetic.generate(patients=patients, seed=seed)
-DATE_COLUMNS = {"date_of_birth", "attendance_date", "enrollment_date"}
+DATE_COLUMNS = {"date_of_birth", "attendance_date", "enrollment_date", "test_date"}
 
 # COMMAND ----------
 

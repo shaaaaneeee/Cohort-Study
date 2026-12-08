@@ -482,8 +482,14 @@ def _cohort_ctes(
     for f in inclusion:
         cte = name("f_" + f.name)
         joins += f"\n    LEFT JOIN {cte} ON {cte}.patient_id = c.patient_id"
-        # Missing means no matching events, the same 0 the analysis table uses.
-        value = f"COALESCE({cte}.{name(f.name)}, 0)"
+        # Missing means no matching events. For a count that is 0, the same 0
+        # the analysis table uses. For a mean or maximum there is no value at
+        # all: a patient with no eGFR reading must not pass "eGFR below 60", so
+        # the NULL is left to fail the step.
+        if f.aggregation in ("mean", "max"):
+            value = f"{cte}.{name(f.name)}"
+        else:
+            value = f"COALESCE({cte}.{name(f.name)}, 0)"
         assert f.keep_if is not None  # FeatureSpec requires it for inclusion criteria
         test = f"{value} {SQL_OPERATORS[f.keep_if.op]} {params.add(f.keep_if.value)}"
         steps.append((f.label, test))

@@ -1,7 +1,7 @@
 """Synthetic data with a known programme effect and a known selection bias.
 
 The statistics are tested by running them on data where the right answer is
-known in advance. This module produces the four cohort tables for a
+known in advance. This module produces the cohort tables for a
 made-up population in which:
 
   - ED attendance rate rises with age and with chronic conditions.
@@ -19,6 +19,12 @@ made-up population in which:
     model sees grows with the mean count: with a 12-month window and the
     default variance it is only about 1.2, so testing the switch to negative
     binomial needs a longer window or a larger frailty_variance.
+
+It also produces lab_results: yearly check-up readings (HbA1c, systolic BP,
+LDL cholesterol, BMI, eGFR) that follow each patient's conditions, for
+lab-value criteria such as "uncontrolled HbA1c". The readings play no part in
+ED attendance or enrolment, and they are drawn from a separate random stream,
+so adding them leaves the other four tables exactly as they were.
 
 What this data does not test: enrolment depends only on things the analysis
 measures exactly at baseline. Ages are fixed by birth date. All diagnoses
@@ -82,6 +88,20 @@ TRIAGE = {"P1": 0.05, "P2": 0.30, "P3": 0.55, "P4": 0.10}
 # Chance of admission by triage level.
 ADMITTED = {"P1": 0.70, "P2": 0.45, "P3": 0.20, "P4": 0.05}
 
+# Lab readings, in the units Singapore labs report:
+# test: (unit, mean, sd for patients with the linked condition,
+#        mean, sd for everyone else, linked condition, reading-to-reading sd,
+#        lowest, highest, decimals)
+LAB_TESTS = {
+    "HbA1c": ("%", 7.8, 1.2, 5.4, 0.35, "diabetes", 0.3, 4.0, 14.0, 1),
+    "Systolic BP": ("mmHg", 148.0, 12.0, 124.0, 11.0, "hypertension", 8.0, 90.0, 210.0, 0),
+    "LDL cholesterol": ("mmol/L", 3.0, 0.8, 3.0, 0.8, None, 0.3, 0.8, 8.0, 1),
+    "BMI": ("kg/m2", 27.0, 4.0, 24.5, 4.0, "diabetes", 0.5, 15.0, 50.0, 1),
+    "eGFR": ("mL/min/1.73m2", 45.0, 8.0, 88.0, 13.0, "ckd", 4.0, 5.0, 130.0, 0),
+}
+# Chance of a yearly check-up, by whether the patient has any chronic condition.
+CHECKUP_CHANCE = (0.55, 0.90)
+
 
 def generate(
     patients: int = 20000,
@@ -89,7 +109,7 @@ def generate(
     rate_ratio: float = RATE_RATIO,
     frailty_variance: float = FRAILTY_VARIANCE,
 ) -> dict[str, pd.DataFrame]:
-    """Return the four tables as DataFrames, keyed by table name."""
+    """Return the tables as DataFrames, keyed by table name."""
     rng = np.random.default_rng(seed)
     n = patients
 
@@ -111,11 +131,13 @@ def generate(
     log_rate = np.log(ED_BASE_RATE) + ED_LOG_RATE_RATIO_PER_DECADE * decades
     log_odds_enrol = ENROL_BASE_LOG_ODDS + ENROL_LOG_ODDS_RATIO_PER_DECADE * decades
     condition_rows = []
+    has_condition = {}
     for condition, (prevalence, log_rr, log_or) in CONDITIONS.items():
         log_odds = (
             np.log(prevalence / (1 - prevalence)) + PREVALENCE_LOG_ODDS_RATIO_PER_DECADE * decades
         )
         has = rng.random(n) < 1 / (1 + np.exp(-log_odds))
+        has_condition[condition] = has
         log_rate = log_rate + log_rr * has
         log_odds_enrol = log_odds_enrol + log_or * has
         years = rng.integers(1995, 2018, n)
@@ -197,12 +219,68 @@ def generate(
         }
     )
 
+    lab_results = _lab_results(master_patient.patient_id.to_numpy(), has_condition, seed)
+
     return {
         "master_patient": master_patient,
         "chronic_conditions": chronic_conditions,
         "ed_episodes": ed_episodes,
         "program_members": program_members,
+        "lab_results": lab_results,
     }
+
+
+def _lab_results(
+    patient_ids: np.ndarray, has_condition: dict[str, np.ndarray], seed: int
+) -> pd.DataFrame:
+    """Yearly check-up readings for every patient, one row per reading.
+
+    Each patient has a usual level per test, set by their conditions, and each
+    reading varies around it. A check-up happens in a year with a fixed
+    chance, higher for patients with a chronic condition, and records all five
+    tests on the same day. The random stream is separate from the one the
+    other tables use, so they stay the same whether or not this table exists.
+    """
+    rng = np.random.default_rng([seed, 2])
+    n = len(patient_ids)
+    any_condition = np.zeros(n, dtype=bool)
+    for has in has_condition.values():
+        any_condition |= has
+    chance = np.where(any_condition, CHECKUP_CHANCE[1], CHECKUP_CHANCE[0])
+
+    first_year = int(str(DATA_START)[:4])
+    last_year = int(str(DATA_END)[:4])
+    who_parts = []
+    when_parts = []
+    for year in range(first_year, last_year + 1):
+        start = np.datetime64(f"{year}-01-01")
+        days = int((np.datetime64(f"{year}-12-31") - start).astype(int)) + 1
+        attended = np.flatnonzero(rng.random(n) < chance)
+        who_parts.append(attended)
+        when_parts.append(start + rng.integers(0, days, len(attended)).astype("timedelta64[D]"))
+    who = np.concatenate(who_parts)
+    when = np.concatenate(when_parts)
+    order = np.lexsort((when, who))
+    who = who[order]
+    when = when[order]
+
+    frames = []
+    for test, (unit, mean_c, sd_c, mean_o, sd_o, linked, noise, low, high, dp) in LAB_TESTS.items():
+        has = has_condition[linked] if linked else np.zeros(n, dtype=bool)
+        usual = np.where(has, rng.normal(mean_c, sd_c, n), rng.normal(mean_o, sd_o, n))
+        readings = usual[who] + rng.normal(0, noise, len(who))
+        frames.append(
+            pd.DataFrame(
+                {
+                    "patient_id": patient_ids[who],
+                    "test_date": when,
+                    "test_name": test,
+                    "value": np.round(np.clip(readings, low, high), dp),
+                    "unit": unit,
+                }
+            )
+        )
+    return pd.concat(frames, ignore_index=True)
 
 
 def write_csv(tables: dict[str, pd.DataFrame], out_dir: str | Path) -> list[Path]:

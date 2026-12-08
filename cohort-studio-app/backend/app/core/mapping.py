@@ -128,6 +128,27 @@ class Source(BaseModel):
     coverage: Coverage = Coverage()
     dimensions: dict[Identifier, Dimension] = {}
     measures: dict[Identifier, Measure] = {}
+    # "events" (the default) is a table of things that happen, such as ED
+    # attendances: they can be counted as outcomes or prior use.
+    # "measurements" is a table of readings, such as lab results: one row per
+    # reading, with `test` naming the dimension that says which test it is.
+    # A reading is only meaningful for one test at a time, so features on it
+    # must filter `test` to a single value and average or take the maximum.
+    kind: Literal["events", "measurements"] = "events"
+    test: Identifier | None = None
+
+    @model_validator(mode="after")
+    def _check_kind(self) -> "Source":
+        if self.kind == "measurements":
+            if self.test is None or self.test not in self.dimensions:
+                raise ValueError(
+                    f"measurements source '{self.name}' needs `test` naming one of its dimensions"
+                )
+            if not self.measures:
+                raise ValueError(f"measurements source '{self.name}' needs a measure")
+        elif self.test is not None:
+            raise ValueError(f"`test` is only used by measurements sources ('{self.name}')")
+        return self
 
 
 class Exposure(BaseModel):

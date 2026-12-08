@@ -5,12 +5,12 @@
 #
 # The tables are in Unity Catalog under workspace.cohort, where
 # notebooks/load_synthetic_data.py writes them. In another workspace, change
-# that prefix (catalog.schema) on the four tables below, or point
+# that prefix (catalog.schema) on the five tables below, or point
 # MAPPING_PATH at another file.
 #
 # HEALIX: search this file for "HEALIX" and change each marked line.
 #   - Synthetic data (loaded with the notebook): change only the
-#     "workspace.cohort." prefix on the four tables to <healix_catalog>.<healix_schema>.
+#     "workspace.cohort." prefix on the five tables to <healix_catalog>.<healix_schema>.
 #   - Real data: also change each marked column name to the real column, and
 #     the coverage dates to the dates the real extract covers.
 #
@@ -58,6 +58,26 @@ sources:
       disposition:     { label: "Disposition",     values: auto }
     measures:
       los_hours: { label: "Length of stay (hours)", agg: [mean, sum, max] }
+
+  # Lab readings, one row per reading. Used for lab-value criteria such as
+  # "uncontrolled HbA1c": the cut-offs offered are in app/core/thresholds.py.
+  # A measurements source is never counted as an outcome or as prior use.
+  - name: lab_results
+    label: Lab results
+    kind: measurements
+    test: test_name                               # the dimension that names the test
+    table: workspace.cohort.lab_results           # HEALIX: <catalog>.<schema>.<lab results table>
+    id: patient_id                                # HEALIX (real data): patient ID column
+    date: test_date                               # HEALIX (real data): test date column
+    granularity: day
+    coverage: { start: 2018-01-01, end: 2025-12-31 }  # HEALIX (real data): dates the extract covers
+    # HEALIX (real data): the test name and result columns. The test names in
+    # the data must match a spelling in app/core/thresholds.py, and the result
+    # must be in the unit listed there (e.g. LDL in mmol/L).
+    dimensions:
+      test_name: { label: "Lab test", values: auto }
+    measures:
+      value: { label: "Result", agg: [mean, max] }
 
 exposure:
   - name: program_a

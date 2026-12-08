@@ -1,7 +1,7 @@
 # Deploying the MCP server on Databricks
 
 The server runs as a Databricks App built from `cohort-studio-app/backend`. It
-reads four Unity Catalog tables through a SQL warehouse and serves the study
+reads five Unity Catalog tables through a SQL warehouse and serves the study
 tools at `/mcp`. Setup takes about 30 minutes: load the data, create and
 deploy the app, connect an agent.
 
@@ -11,7 +11,7 @@ How it fits together:
 | --- | --- |
 | Start command and settings | `backend/app.yaml` |
 | Packages (pip, Python 3.11; no `mcp` package needed) | `backend/requirements.txt` |
-| The four tables, by full name `catalog.schema.table` | `backend/config/mapping.yaml` |
+| The five tables, by full name `catalog.schema.table` | `backend/config/mapping.yaml` |
 | Databricks SQL and the warehouse runner | `app/db/dialect.py`, `app/db/databricks.py` |
 | MCP over HTTP (JSON-RPC, stateless) | `app/mcp_protocol.py` |
 
@@ -25,9 +25,9 @@ reaches it, and the app reads the tables as its own service principal.
    accounts. To update later: open the Git folder → Pull.
 2. **Load the data.** Open `cohort-studio-app/notebooks/load_synthetic_data.py`,
    set the `catalog` and `schema` widgets (default `workspace` / `cohort`), and
-   Run all. It writes the four synthetic tables, replacing any already there.
+   Run all. It writes the five synthetic tables, replacing any already there.
    For another catalog or schema, change the `workspace.cohort.` prefix of the
-   four tables in `backend/config/mapping.yaml` to match.
+   five tables in `backend/config/mapping.yaml` to match.
 3. **Create the app.** Compute → Apps → Create app → Custom. The name must
    start with `mcp-` (e.g. `mcp-cohort-study`) for Databricks to list it as an
    MCP server. Under App resources add a **SQL warehouse**, permission
@@ -89,6 +89,11 @@ Ask Genie *"Does Programme A help patients?"*. It should call `describe_data`
 and `review_study`, ask about outcome, follow-up, covariates and population,
 show a summary to confirm, and only then call `run_study`.
 
+Then test a lab-value criterion: *"Does Programme A help patients with
+uncontrolled HbA1c?"*. Genie should add HbA1c as a population criterion and
+ask which cut-off to use (above 7.0%, above 8.0% or 9.0% and above) instead of
+choosing one; the summary then names the chosen cut-off.
+
 Reference result on the synthetic data (ED attendance count, 12 months,
 matched on age, gender and prior ED use, everyone): **rate ratio 0.97
 (95% CI 0.65–1.46), p = 0.90**, 135 treated vs 135 matched controls.
@@ -100,7 +105,7 @@ Every line to change is marked `HEALIX` (search for it):
 | File | What to change |
 | --- | --- |
 | `backend/app.yaml` | `CORS_ORIGINS`: the new workspace URL |
-| `backend/config/mapping.yaml` | The `workspace.cohort.` prefix on the four tables; with real data, also the marked column names and coverage dates |
+| `backend/config/mapping.yaml` | The `workspace.cohort.` prefix on the five tables; with real data, also the marked column names and coverage dates, and the lab test names and units in `backend/app/core/thresholds.py` |
 | `backend/requirements.txt` | If packages come from an internal mirror: its `--index-url` as the first line (in that workspace's copy only, never committed) |
 | `notebooks/load_synthetic_data.py` | The catalog and schema widgets (synthetic data only) |
 
