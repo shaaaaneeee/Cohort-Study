@@ -83,16 +83,33 @@ Apps, so the connection signs in as a dedicated service principal:
 
 The secret expires: before then, generate a new one and update the connection.
 
+## 2b. Add the cohort-definition skill
+
+The skill (`skills/cohort-definition` in this repo) tells the agent how to
+define who is in the study and which Singapore cut-offs to offer. It is
+instructions only, so it works in Genie Code and Genie One.
+
+- **Genie Code:** settings → Customizations → Skills → add the repo's
+  `skills` folder from the Git folder as a skills location.
+- **Genie One:** Customizations → Skills → Upload skills → the
+  `cohort-definition` folder. Genie One and Genie Code share the user's
+  skills folder, so adding it once may already show it in both; check that it
+  is listed and enabled.
+
+Without the skill the server still works and still refuses a population
+criterion without a cut-off, but the agent has to ask for the cut-offs
+without Singapore options to offer.
+
 ## 3. Test
 
 Ask Genie *"Does Programme A help patients?"*. It should call `describe_data`
-and `review_study`, ask about outcome, follow-up, covariates and population,
+and `review_study`, ask about outcome, follow-up and covariates,
 show a summary to confirm, and only then call `run_study`.
 
-Then test a lab-value criterion: *"Does Programme A help patients with
-uncontrolled HbA1c?"*. Genie should add HbA1c as a population criterion and
-ask which cut-off to use (above 7.0%, above 8.0% or 9.0% and above) instead of
-choosing one; the summary then names the chosen cut-off.
+Then test the cohort-definition skill (section 2b): *"Does Programme A help
+patients with uncontrolled HbA1c?"*. Genie should ask which HbA1c cut-off to
+use (above 7.0%, above 8.0% or 9.0% and above) instead of choosing one, and
+the summary it shows should name the chosen cut-off.
 
 Reference result on the synthetic data (ED attendance count, 12 months,
 matched on age, gender and prior ED use, everyone): **rate ratio 0.97
@@ -105,7 +122,8 @@ Every line to change is marked `HEALIX` (search for it):
 | File | What to change |
 | --- | --- |
 | `backend/app.yaml` | `CORS_ORIGINS`: the new workspace URL |
-| `backend/config/mapping.yaml` | The `workspace.cohort.` prefix on the five tables; with real data, also the marked column names and coverage dates, and the lab test names and units in `backend/app/core/thresholds.py` |
+| `backend/config/mapping.yaml` | The `workspace.cohort.` prefix on the five tables; with real data, also the marked column names and coverage dates |
+| `skills/cohort-definition/references/singapore-thresholds.md` | With real data: add the lab table's spelling of each test to its names, and check the units |
 | `backend/requirements.txt` | If packages come from an internal mirror: its `--index-url` as the first line (in that workspace's copy only, never committed) |
 | `notebooks/load_synthetic_data.py` | The catalog and schema widgets (synthetic data only) |
 

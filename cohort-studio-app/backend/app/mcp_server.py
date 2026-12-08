@@ -18,7 +18,6 @@ In a Databricks App the platform signs in every caller. Elsewhere, set
 MCP_TOKEN and every request must carry "Authorization: Bearer <MCP_TOKEN>".
 """
 
-import contextlib
 import hmac
 import logging
 from typing import Any
@@ -53,19 +52,18 @@ not what the programme does, and offer the matched study with these tools.
 
 Always follow these steps, in order:
 1. describe_data, to learn the data and the study format (StudySpec).
-2. review_study with your draft (it may be partial). It lists what is still
-   open: outcome, follow-up, covariates, population.
+2. Define who is in the study (age, conditions, lab values) with the
+   cohort-definition skill if it is available: it asks the user and gives the
+   Singapore cut-offs. Without it, ask the user for every population
+   criterion and cut-off yourself; never choose one. Then review_study with
+   your draft (it may be partial). It lists the study choices still open:
+   outcome, follow-up, covariates.
 3. Ask the user every open question, showing its options and default. Never
    choose for the user and never assume; wait for their answers. Apply each
    answer to the draft as the option says. If the user says to use the
    defaults, first tell them what each default is and any "why" warning the
    question carries (e.g. that matching without prior use can make the
    programme look harmful), and offer to change them, before running.
-   Vague lab-value criteria ("uncontrolled HbA1c", "obese", "low eGFR")
-   have no single number: add the lab test as an inclusion feature without
-   keep_if (or use the population option that does it), call review_study
-   again, and ask the user which cut-off to use. Never choose a cut-off
-   yourself, and if the test has no listed cut-offs, ask the user for one.
 4. check_study. Fix any errors. Show the user its summary and the patient
    counts, and ask them to confirm.
 5. Only after the user confirms, run_study with the same study and the
@@ -113,8 +111,8 @@ def build_mcp(service: StudyService) -> McpServer:
 
         Step 1 of 5: describe_data → review_study → ask the user → check_study
         → (user confirms) → run_study. Returns the exposures, outcome sources,
-        filters, the lab tests and the Singapore cut-offs offered for them
-        ('lab_thresholds'), and the study schema ('study_schema').
+        filters, the lab source ("kind": "measurements"), and the study schema
+        ('study_schema').
         """
         try:
             return clean({**service.metadata(), "study_schema": StudySpec.model_json_schema()})
@@ -140,28 +138,15 @@ def build_mcp(service: StudyService) -> McpServer:
         """List the study choices still open, as questions to ask the user before analysing.
 
         Step 2 of the Cohort Studio workflow, after describe_data. Pass the
-        draft study, even partial or {}. Returns questions (outcome, follow-up,
-        what to match on, population), each with options and a default. Ask the
-        user every question and wait for the answers; never choose for them.
-        Apply an answer as its option says: "set" fields, "add_feature",
-        "outcome_window", or "update_feature" (replace those fields of the
-        feature with that name). A lab criterion without a cut-off comes back
-        as a question listing Singapore cut-offs; ask the user which one.
+        draft study, even partial or {}. Returns study-design questions
+        (outcome, follow-up, what to match on), each with options and a
+        default. Who is in the study is decided before this, with the user (see
+        the server instructions). Ask the user every question and wait for the
+        answers; never choose for them. Apply an answer as its option says:
+        "set" fields, "add_feature", or "outcome_window".
         """
         try:
-            meta = service.metadata()
-            try:
-                conditions = service.dimension_values("condition", "condition_name")
-            except LookupError:
-                conditions = []
-            lab_tests = {}
-            for source in meta["sources"]:
-                if source.get("kind") == "measurements":
-                    with contextlib.suppress(LookupError):
-                        lab_tests[source["name"]] = service.dimension_values(
-                            source["name"], source["test"]
-                        )
-            return clean({"ok": True, **review(study or {}, meta, conditions, lab_tests)})
+            return clean({"ok": True, **review(study or {}, service.metadata())})
         except Exception as e:
             return _failure(e)
 

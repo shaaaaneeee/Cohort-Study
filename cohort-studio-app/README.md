@@ -12,26 +12,36 @@ patient-level rows.
 
 | Tool | What it does |
 |---|---|
-| `describe_data` | What the data holds: exposures, sources, filters, lab tests with their Singapore cut-offs, and the study JSON schema |
+| `describe_data` | What the data holds: exposures, sources (including the lab results), filters, and the study JSON schema |
 | `list_values` | The allowed values of one filter, e.g. triage levels |
-| `review_study` | What a draft still leaves open (outcome, follow-up, covariates, population, and the cut-off for any lab criterion), as questions with options for the agent to ask the user |
+| `review_study` | What a draft still leaves open in the study design (outcome, follow-up, covariates), as questions with options for the agent to ask the user |
 | `check_study` | Validates a study: design issues, patient counts per eligibility step, a plain-English summary and a confirmation code |
 | `run_study` | Runs the analysis, only with the confirmation code of the study the user confirmed |
 
-The server instructions tell the agent the order: describe, review, ask the
-user, check and confirm, then run.
+The server instructions tell the agent the order: describe, define the
+cohort, review, ask the user, check and confirm, then run.
 
-## Lab-value criteria
+## The server and the skill
 
-Words like "uncontrolled HbA1c", "obese" or "low eGFR" have no single number,
-and US or WHO definitions differ from Singapore's. The lab results are a
-*measurements* source in the mapping. A criterion on one test is added
-without a cut-off; `review_study` then asks the user which cut-off to use,
-offering the Singapore ones in `app/core/thresholds.py` (each with its source
-and the US/WHO value it replaced), and `check_study` refuses the study until
-one is chosen. A test with no listed cut-offs gets a question asking the user
-for one. The idea comes from the clinical threshold registry in Databricks'
-open-source cohort-builder skill; see `docs/handoff.md`, section 6.
+The work is split in two, to keep this server small:
+
+- **The cohort-definition skill** ([`../skills/cohort-definition`](../skills/cohort-definition/SKILL.md))
+  decides *who is in the study*: age, demographics, conditions and lab values.
+  It teaches the agent to ask instead of guessing, to check each value's
+  spelling with `list_values`, and to offer Singapore cut-offs for vague lab
+  terms ("uncontrolled HbA1c", "obese"), then write the criteria into the
+  study JSON. It is instructions only, with no scripts, so it also works in
+  Genie One, which cannot run code.
+- **This MCP server** holds the data access, the study-design questions
+  (outcome, follow-up, matching), the checks and the analysis. It keeps the
+  hard guardrails whatever the agent does: an inclusion criterion needs a
+  cut-off (`keep_if`), a lab criterion names one test and uses `mean` or
+  `max`, every value must exist in the data, a patient with no reading fails
+  a lab criterion rather than counting as 0, and `run_study` needs the
+  confirmation code.
+
+The earlier version, with the Singapore cut-offs built into this server, is
+kept on the branch `archive/mcp-with-lab-thresholds`.
 
 ## How a call flows
 
@@ -40,7 +50,6 @@ agent ── MCP ──> app/mcp_protocol.py          MCP over HTTP (JSON-RPC), 
                  app/mcp_server.py            the five tools
                  app/services/study.py        StudyService: check, attrition, analysis
                  app/services/clarify.py      open questions, summary, confirmation code
-                 app/core/thresholds.py       Singapore cut-offs offered for lab criteria
                  app/analysis/validation.py   design rules and cohort size
                  app/db/queries.py            SQL generation (names from the mapping, values bound)
                  app/db/dialect.py            Databricks SQL date functions
@@ -56,7 +65,6 @@ agent ── MCP ──> app/mcp_protocol.py          MCP over HTTP (JSON-RPC), 
 | `backend/app.yaml` | The Databricks App's start command and settings |
 | `backend/requirements.txt` | The packages, installed by Databricks with pip |
 | `backend/config/mapping.yaml` | The tables in Unity Catalog (`workspace.cohort.*` by default) |
-| `backend/app/core/thresholds.py` | The Singapore cut-offs for lab-value criteria (HbA1c, BP, LDL, BMI, eGFR), with sources and what each US/WHO value was |
 | `backend/app/seed/synthetic.py` | The synthetic data: a planted effect (rate ratio 0.70), a planted selection bias, and yearly lab readings |
 | `notebooks/load_synthetic_data.py` | Databricks notebook that writes the synthetic tables into a catalog and schema |
 | `docs/handoff.md` | Start here when taking the project over: status, history, decisions, next steps |

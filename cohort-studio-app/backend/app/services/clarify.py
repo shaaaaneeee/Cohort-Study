@@ -7,9 +7,9 @@ into the questions the user should answer, each with ready-made options. An
 option carries the change it makes to the draft, so the agent can apply the
 answer without guessing at the schema.
 
-Lab-value criteria ("uncontrolled HbA1c", "obese") are the same idea: the
-draft names the test, and review() asks which cut-off to use, offering the
-Singapore ones in app/core/thresholds.py. It never picks one.
+Who is in the study (age, conditions, lab values and their cut-offs) is not
+asked here: the cohort-definition skill (skills/cohort-definition) covers
+it, so this server stays about the study design and the analysis.
 
 summary() describes a finished draft in plain words, for the user to confirm,
 and confirmation_code() fingerprints it: run_study only runs the exact study
@@ -20,7 +20,6 @@ import hashlib
 import json
 from typing import Any
 
-from app.core import thresholds
 from app.schemas.study import StudySpec
 
 FOLLOW_UPS = [(6, "6 months"), (12, "12 months (default)"), (24, "24 months")]
@@ -63,104 +62,11 @@ def _event_sources(meta: dict) -> list[dict]:
     ]
 
 
-def _measurement_sources(meta: dict) -> dict[str, dict]:
-    return {s["name"]: s for s in meta["sources"] if s.get("kind") == "measurements"}
+def review(draft: dict[str, Any], meta: dict) -> dict[str, Any]:
+    """The open study-design choices in a (possibly partial) draft, as questions with options.
 
-
-OPERATOR_WORDS = {">": "above", ">=": "at or above", "<": "below", "<=": "at or below"}
-
-
-def lab_feature(source: dict, test: str) -> dict:
-    """An inclusion criterion on one lab test, with the cut-off still to be chosen.
-
-    The mean of the readings in the 12 months before enrolment. keep_if is
-    left out on purpose: review() then asks the user which cut-off to use.
-    """
-    months = thresholds.DEFAULT_LOOKBACK_MONTHS
-    measure = next(iter(m["name"] for m in source["measures"]))
-    return {
-        "name": f"lab_{test}".lower().replace(" ", "_").replace("-", "_")[:60],
-        "label": f"{test} (cut-off to be chosen)",
-        "source": source["name"],
-        "filters": {source["test"]: [test]},
-        "window": {"from": -months, "to": -1, "unit": "months"},
-        "aggregation": thresholds.DEFAULT_AGGREGATION,
-        "measure": measure,
-        "role": "inclusion",
-    }
-
-
-def _cutoff_questions(features: list[dict], meta: dict) -> list[dict[str, Any]]:
-    """One question per lab criterion that has no cut-off yet."""
-    measurement = _measurement_sources(meta)
-    questions: list[dict[str, Any]] = []
-    for f in features:
-        source = measurement.get(f.get("source", ""))
-        if source is None or f.get("role") != "inclusion" or f.get("keep_if"):
-            continue
-        tests = (f.get("filters") or {}).get(source["test"]) or []
-        test = tests[0] if len(tests) == 1 else None
-        entry = thresholds.find_threshold(test) if test else None
-        months = abs((f.get("window") or {}).get("from", thresholds.DEFAULT_LOOKBACK_MONTHS))
-        aggregation = f.get("aggregation", thresholds.DEFAULT_AGGREGATION)
-        how = f"{aggregation} of the readings in the {months} months before enrolment"
-        if entry is None:
-            questions.append(
-                {
-                    "id": f"cutoff_{f.get('name')}",
-                    "question": f"What cut-off should define the {test or 'lab'} criterion, "
-                    f"and in which direction (above or below)? It is applied to the {how}.",
-                    "options": [],
-                    "default": None,
-                    "why": "No standard cut-off is registered for this test. Ask the user for the "
-                    "number and the direction and set keep_if to it; never choose one yourself.",
-                }
-            )
-            continue
-        unit = entry.unit if entry.unit == "%" else f" {entry.unit}"
-        options = []
-        for c in entry.cutoffs:
-            words = OPERATOR_WORDS.get(c.op, c.op)
-            options.append(
-                {
-                    "label": c.label,
-                    "update_feature": {
-                        "name": f.get("name"),
-                        "keep_if": {"op": c.op, "value": c.value},
-                        "label": f"{entry.test} {words} {c.value:g}{unit} "
-                        f"({aggregation}, {months} months before)",
-                    },
-                }
-            )
-        why = (
-            "These are different patients, so the choice changes the study. Patients with no "
-            f"{entry.test} reading in the window are left out. Any other value is fine too: "
-            "set keep_if to it."
-        )
-        if entry.note:
-            why = f"{entry.note} {why}"
-        questions.append(
-            {
-                "id": f"cutoff_{f.get('name')}",
-                "question": f"Which cut-off should define the {entry.test} criterion? "
-                f"It is applied to the {how}.",
-                "options": options,
-                "default": None,
-                "why": why,
-            }
-        )
-    return questions
-
-
-def review(
-    draft: dict[str, Any],
-    meta: dict,
-    condition_values: list[str],
-    lab_tests: dict[str, list[str]] | None = None,
-) -> dict[str, Any]:
-    """The open choices in a (possibly partial) draft, as questions with options.
-
-    lab_tests maps each measurements source to the test names in its data.
+    Covers the exposure, outcome, follow-up and what to match on. The
+    population is left to the cohort-definition skill.
     """
     features = draft.get("features") or []
     roles = [f.get("role") for f in features]
@@ -252,72 +158,12 @@ def review(
             }
         )
 
-    population_open = (
-        draft.get("age_min") is None
-        and draft.get("age_max") is None
-        and not draft.get("person_filters")
-        and "inclusion" not in roles
-    )
-    if population_open:
-        population_options: list[dict[str, Any]] = [
-            {"label": "Everyone in the data (default)", "set": {}},
-            {"label": "Aged 65 and over", "set": {"age_min": 65}},
-        ]
-        condition = next((s for s in meta["sources"] if s["name"] == "condition"), None)
-        if condition:
-            for value in condition_values[:4]:
-                population_options.append(
-                    {
-                        "label": f"Only patients with {value} before enrolment",
-                        "add_feature": {
-                            "name": f"has_{value}".lower().replace(" ", "_")[:60],
-                            "label": f"{value} before enrolment",
-                            "source": "condition",
-                            "filters": {"condition_name": [value]},
-                            # Any diagnosis in an earlier year: chronic conditions
-                            # persist, so a short look-back would drop most patients.
-                            "window": {"from": -100, "to": -1, "unit": "years"},
-                            "aggregation": "binary",
-                            "role": "inclusion",
-                            "keep_if": {"op": "==", "value": 1},
-                        },
-                    }
-                )
-        for source_name, tests in (lab_tests or {}).items():
-            lab_source = _measurement_sources(meta).get(source_name)
-            if lab_source is None:
-                continue
-            for test in tests:
-                entry = thresholds.find_threshold(test)
-                if entry is None:
-                    continue
-                population_options.append(
-                    {
-                        "label": f"Only patients with an out-of-range {entry.test} "
-                        "(the cut-off is chosen next)",
-                        "add_feature": lab_feature(lab_source, test),
-                    }
-                )
-        questions.append(
-            {
-                "id": "population",
-                "question": "Should the study be limited to a group of patients?",
-                "options": population_options,
-                "default": "Everyone in the data (default)",
-            }
-        )
-
-    questions += _cutoff_questions(features, meta)
-
     return {
         "open_questions": questions,
-        "complete": not any(
-            q["id"] in ("exposure", "outcome") or q["id"].startswith("cutoff_") for q in questions
-        ),
+        "complete": not any(q["id"] in ("exposure", "outcome") for q in questions),
         "next": (
             "Ask the user these questions, showing the options and the default. Do not pick "
-            "answers yourself. Apply each answer to the draft, then call review_study again if "
-            "you added a lab criterion (it then asks for the cut-off), else check_study."
+            "answers yourself. Apply each answer to the draft, then call check_study."
             if questions
             else "Nothing is open. Call check_study and show the user its summary to confirm."
         ),

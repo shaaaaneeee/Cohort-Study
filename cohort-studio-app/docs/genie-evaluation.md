@@ -42,7 +42,10 @@ noted.
   (the recommendation, not the default) and picks a 12-month follow-up when
   the question names no period; explicit answers avoid both.
 - Genie fills a population from the question's wording ("elderly" → 65+) without
-  asking; reasonable here, but worth checking in the summary it shows.
+  asking; reasonable here, but worth checking in the summary it shows. Since
+  December 2026 the population is asked through the cohort-definition skill
+  (`skills/cohort-definition`), which tells Genie to ask before choosing an
+  age; this evaluation predates it.
 - Several questions in one message make Genie choose the answers itself
   (the defaults), so test the asking step with one question per new chat.
   Without prior ED use in the matching, question 1 gives RR 1.11 instead of 0.97.

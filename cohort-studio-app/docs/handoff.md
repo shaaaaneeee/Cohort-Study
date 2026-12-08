@@ -1,10 +1,11 @@
 # Handoff: Cohort Studio
 
-Last updated: 8 December 2026 (lab criteria added). Read this first if you are picking the project
+Last updated: 8 December 2026 (server and skill split). Read this first if you are picking the project
 up. It says what exists, where it stands, why it is built this way, and what
 is left. The other docs go into detail:
 
 - How the server works: [`../README.md`](../README.md)
+- Who is in a study, and the Singapore cut-offs: [`../../skills/cohort-definition/SKILL.md`](../../skills/cohort-definition/SKILL.md)
 - Deploying, connecting agents, moving to Healix: [`databricks-app.md`](databricks-app.md)
 - How Genie One uses the tools: [`genie-evaluation.md`](genie-evaluation.md)
 
@@ -31,7 +32,8 @@ ratio 0.70) and a planted selection bias the analysis has to remove.
 | Genie Code and AI Playground connection | Done |
 | Genie One connection (through Unity Gateway) | Done; 10-question evaluation in [`genie-evaluation.md`](genie-evaluation.md) |
 | Move to Healix | **Waiting** on access. The backend has been copied into the Healix repository; every line to change is marked `HEALIX` |
-| Lab-value criteria (e.g. "uncontrolled HbA1c") | **Built, not yet tested on Databricks.** Synthetic lab table, Singapore cut-off registry, and `review_study` asks which cut-off; see the README, *Lab-value criteria* |
+| Cohort-definition skill (who is in the study, Singapore cut-offs) | **Built, not yet tested on Databricks.** Instructions only, so it also works in Genie One; see the README, *The server and the skill* |
+| Lab results in the data (HbA1c, BP, LDL, BMI, eGFR) | Done in the synthetic data and the mapping; the server checks lab criteria |
 | Automated tests on `main` | **Not on `main`.** The test suite is on `archive/mcp-with-postgres-tests` |
 
 ## 3. How it got here
@@ -44,7 +46,7 @@ ratio 0.70) and a planted selection bias the analysis has to remove.
 | Nov 2026 | Added the clarification layer (`review_study`, `check_study` with a confirmation code, `run_study` that needs the code) | Stop the agent assuming details the user never chose |
 | Nov 2026 | Trimmed `main` to what runs on Databricks; removed the `mcp` package (blocked) and wrote a small MCP layer (`app/mcp_protocol.py`) | Prepare for Healix, which has stricter package rules |
 | Dec 2026 | Reviewed Databricks' open-source cohort-builder agent skill and adapted it to Singapore guidelines | See section 6 |
-| Dec 2026 | Brought the skill's threshold registry into the MCP: a synthetic lab table, Singapore cut-offs, and a cut-off question in `review_study` | Lab criteria are the main gap the review found |
+| Dec 2026 | Added a synthetic lab table and lab-criteria checks to the server, and moved everything about who is in the study (population questions, Singapore cut-offs) into a cohort-definition skill | Keep the server small: the skill holds the know-how, the server the data, checks and analysis. The version with the cut-offs inside the server is on `archive/mcp-with-lab-thresholds` |
 
 Earlier versions are kept on branches, not deleted:
 `archive/web-app-and-assistant` (the web app and its study assistant) and
@@ -52,17 +54,21 @@ Earlier versions are kept on branches, not deleted:
 
 ## 4. Key design decisions
 
-- **The agent asks, the server decides.** Open choices (outcome, follow-up,
-  covariates, population) come back from `review_study` as questions with
-  options. `run_study` refuses to run without the confirmation code from
+- **The agent asks, the server decides.** Open study-design choices
+  (outcome, follow-up, covariates) come back from `review_study` as questions
+  with options; who is in the study is asked through the cohort-definition
+  skill. `run_study` refuses to run without the confirmation code from
   `check_study`, so the order is enforced in code, not only in the prompt.
 - **No unmatched comparisons.** A raw members-vs-non-members comparison mostly
   shows who enrols (sicker patients), not what the programme does. The tools
   refuse it and offer the matched study instead.
-- **Cut-offs are offered, never chosen.** Lab criteria come back from
-  `review_study` with Singapore cut-offs as options, and `check_study` refuses
-  a lab criterion without one. A patient with no reading in the window fails
-  the criterion rather than counting as 0.
+- **Server for the work, skill for the know-how.** The skill (instructions
+  only) tells the agent how to define the cohort and which Singapore cut-offs
+  to offer; editing a cut-off is editing a markdown file, with no redeploy.
+  The server keeps the guardrails that must hold whatever the agent does: a
+  criterion needs a cut-off, a lab criterion names one test, values must
+  exist, and a patient with no reading fails a lab criterion rather than
+  counting as 0.
 - **One config file per dataset.** `backend/config/mapping.yaml` names every
   table and column, so moving to new data means editing the mapping, not the
   code.
@@ -98,7 +104,7 @@ What matters for this project:
 
 - **Same core idea as ours:** the agent calls vetted code and asks the user
   before choosing anything ambiguous.
-- **What it had that we didn't:** a **clinical threshold registry** (now built into the MCP, December 2026) that turns
+- **What it had that we didn't:** a **clinical threshold registry** (now in our cohort-definition skill, December 2026) that turns
   vague terms ("uncontrolled HbA1c", "obese") into cut-offs the user picks
   from, and a **post-build check** that no patient was wrongly included or
   left out.
@@ -111,7 +117,9 @@ What matters for this project:
   followed the skill only loosely (it missed the Singapore option and
   mislabelled a count). Our MCP's tools run on our own server, so Genie One
   gets enforced logic without code execution. Recommendation: **our MCP for
-  policy users in Genie One, the skill for analysts in Genie Code.**
+  policy users in Genie One, the skill for analysts in Genie Code.** Our own
+  cohort-definition skill follows from this: it has no scripts, only
+  instructions that call our MCP tools, so it works in Genie One too.
 
 ## 7. Known issues and limitations
 
@@ -123,8 +131,11 @@ What matters for this project:
   reading in that window is left out. Clinicians often use the most recent
   reading instead; that would need a new "latest value" aggregation.
 - **Lab test names and units must match.** Real data must spell each test as
-  one of the `names` in `app/core/thresholds.py` and store it in the listed
-  unit (LDL in mmol/L), or the cut-offs will not be offered or will be wrong.
+  one of the names in the skill's `references/singapore-thresholds.md` and
+  store it in the listed unit (LDL in mmol/L), or the cut-offs will be wrong.
+- **A skill guides, it does not force.** The agent may skip or bend the
+  skill's steps; the server's checks catch a missing cut-off or an unknown
+  value, but not a cut-off the agent chose without asking.
 - **Synthetic data only.** Real data will need the column names, coverage
   dates and diagnosis coding confirmed (ICD-9, ICD-10 or free text).
 - **Credentials expire.** The Genie One connection signs in with a service
@@ -146,10 +157,10 @@ To be agreed with the supervisor; listed in a sensible order.
 2. **Real-data mapping:** confirm the tables and columns for each role in
    `mapping.yaml`, how diagnoses are coded, and how values such as sex are
    spelled.
-3. **Lab criteria:** test the new lab criteria on Databricks (the test in
-   [`databricks-app.md`](databricks-app.md) section 3), then map Healix's lab
-   table, if it has one, and check its test names and units against
-   `app/core/thresholds.py`.
+3. **Skill:** add the cohort-definition skill in Genie Code and Genie One
+   ([`databricks-app.md`](databricks-app.md) section 2b), run the test in
+   section 3, then map Healix's lab table, if it has one, and check its test
+   names and units against the skill's reference file.
 4. **Post-build check:** after building the cohort, confirm every member meets
    the criteria and no eligible patient was left out.
 5. **Tests:** bring the test suite back from `archive/mcp-with-postgres-tests`
