@@ -184,7 +184,9 @@ What matters for this project:
 
 To be agreed with the supervisor; listed in a sensible order.
 
-1. **Healix:** when access is granted, deploy following
+1. **Healix:** it is the production environment, so do not use it until the
+   supervisor confirms (December 2026: build and test everything in Community
+   Edition first, because of cost). When cleared, deploy following
    [`databricks-app.md`](databricks-app.md) section 4, rerun the reference
    study and the Genie One evaluation questions, and record the differences.
 2. **Real-data mapping:** confirm the tables and columns for each role in
