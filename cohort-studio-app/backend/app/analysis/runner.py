@@ -89,8 +89,8 @@ def run_analysis(table: pd.DataFrame, spec: StudySpec) -> dict:
         if len(pairs) < MIN_GROUP_SIZE:
             raise AnalysisError(
                 f"Only {len(pairs)} treated patients have a control close enough to match; "
-                f"at least {MIN_GROUP_SIZE} matched pairs are needed. Widen the cohort or "
-                f"use fewer covariates."
+                f"at least {MIN_GROUP_SIZE} matched pairs are needed. Ask the user whether "
+                f"to widen the cohort or use fewer covariates; do not change the study yourself."
             )
         rows = []
         groups = []

@@ -115,7 +115,8 @@ def fit_outcome(
             raise AnalysisError(
                 f"The outcome model could not be fitted on the {len(data)} matched "
                 f"patients. The cohort is too small or too uniform (for example, nobody "
-                f"or everybody has the outcome). Widen the cohort or use fewer covariates."
+                f"or everybody has the outcome). Ask the user whether to widen the cohort "
+                f"or use fewer covariates; do not change the study yourself."
             ) from e
 
     for w in caught:

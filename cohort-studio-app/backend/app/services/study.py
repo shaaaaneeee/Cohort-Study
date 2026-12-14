@@ -89,7 +89,8 @@ class StudyService:
             # study the data cannot support, not a server error.
             raise AnalysisError(
                 "The statistics could not be computed for this study on this data "
-                f"({type(e).__name__}). Widen the cohort or use fewer covariates."
+                f"({type(e).__name__}). Ask the user whether to widen the cohort "
+                f"or use fewer covariates; do not change the study yourself."
             ) from e
         result["issues"] = self._warnings(spec) + result["issues"]
         return clean(result)  # type: ignore[return-value]

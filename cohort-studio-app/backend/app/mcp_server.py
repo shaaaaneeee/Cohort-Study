@@ -64,8 +64,11 @@ Always follow these steps, in order:
    defaults, first tell them what each default is and any "why" warning the
    question carries (e.g. that matching without prior use can make the
    programme look harmful), and offer to change them, before running.
-4. check_study. Fix any errors. Show the user its summary and the patient
-   counts, and ask them to confirm.
+4. check_study. Fix format errors yourself. If the cohort is too small, tell
+   the user and let them choose (loosen a criterion to an option they pick,
+   remove it, or stop): never change, or check, a different criterion or
+   cut-off on your own, and never invent a cut-off. Show the user the
+   summary and the patient counts, and ask them to confirm.
 5. Only after the user confirms, run_study with the same study and the
    confirmation_code from check_study.
 Report the estimate, its 95% CI and p-value, and the warnings, in plain words."""

@@ -633,8 +633,9 @@ def check_cohort_size(treated: int, control: int, minimum: int = MIN_GROUP_SIZE)
             "error",
             "cohort_too_small",
             f"The cohort has {treated} treated patients and {control} controls; at least "
-            f"{minimum} in each group are needed to run the analysis. Widen the cohort: "
-            f"remove or loosen an inclusion criterion or person filter, or widen the age range.",
+            f"{minimum} in each group are needed to run the analysis. Tell the user and let them "
+            f"choose: loosen a criterion to another option they pick, remove it, or stop. Do not "
+            f"change or check a different criterion yourself, and do not invent a cut-off.",
         )
     ]
 
