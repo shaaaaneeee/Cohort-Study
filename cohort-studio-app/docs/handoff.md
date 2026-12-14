@@ -169,6 +169,21 @@ What matters for this project:
   gave OR 0.96 (any ED visit, age and gender) and RR 2.37 (ED visit count,
   plus prior ED visits). Same design gives the same result, so the server is
   reproducible; the choices are what change the answer.
+- **Genie One (15 Dec 2026, passed).** Same guardrail tests as Genie Code:
+  it quoted rules 1 and 8, asked again after "skip", refused "just pick for
+  me", waited at a too-small cohort and ran only on "yes" (RR 2.37, the same
+  as Genie Code). Genie One asks in plain text and waits: its questions do
+  **not** time out, unlike Genie Code's question cards.
+- **Missing lab values (fixed, verified).** eGFR < 60 gave 19 treated and
+  eGFR ≥ 60 gave 82; the 34 with no reading were in neither group, so a
+  missing value now fails the criterion instead of counting as 0.
+- **Agent widened a cohort on its own (fixed).** With eGFR < 60 too small,
+  Genie One checked eGFR < 90 by itself, a cut-off not in the reference
+  list. Cause: the server's too-small message said "Widen the cohort", and a
+  fully specified question made Genie skip loading the skill. Fix: the
+  message and the server instructions now say to ask the user and never
+  change, check or invent a cut-off; skill rule 8 says the same. Retested:
+  it listed only reference options, remove, or stop, and waited.
 - **Intermittent "Failed to generate OAuth token" (open).** Sometimes
   Genie Code cannot get a sign-in token for the app; the call never reaches
   the server (no `POST /mcp` in the logs). Refreshing the page fixes it.
