@@ -184,6 +184,18 @@ What matters for this project:
   message and the server instructions now say to ask the user and never
   change, check or invent a cut-off; skill rule 8 says the same. Retested:
   it listed only reference options, remove, or stop, and waited.
+- **Skill only vs MCP + skill (15 Dec 2026, Genie Code).** With only the
+  Databricks cohort-builder skill on and our MCP tools denied, Genie Code did
+  not load the skill, asked nothing, picked "latest HbA1c ≥ 7.0%" itself and
+  ran two analyses of its own SQL (RR 2.14, 95% CI 0.90–5.09; and a +0.02
+  visits difference). With our MCP + skill it asks every choice and gives one
+  tested result (RR 2.37 for the confirmed design). A skill alone does not
+  make the method consistent.
+- **Platform tool approval exists (to explore).** Genie Code's connector
+  settings offer, per tool: Always allow, Auto approve, Ask first, Deny. Our
+  tools are on "Ask first", yet tests ran without approval prompts, so the
+  chat's own auto-approve mode may override it. Worth checking whether
+  run_study can require a person's approval: that would close the consent gap.
 - **Intermittent "Failed to generate OAuth token" (open).** Sometimes
   Genie Code cannot get a sign-in token for the app; the call never reaches
   the server (no `POST /mcp` in the logs). Refreshing the page fixes it.
