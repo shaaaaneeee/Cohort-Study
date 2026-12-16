@@ -1,0 +1,6 @@
+# Tests and lint only (not installed in the app).
+-r requirements.txt
+pytest
+httpx
+duckdb
+ruff

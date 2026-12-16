@@ -1,0 +1,9 @@
+# Python packages for the Databricks App (pip, Python 3.11). Exact pins.
+# HEALIX: if packages must come from an internal mirror, add its --index-url as the first line
+# in the Healix copy only.
+fastapi==0.162.0
+uvicorn==0.54.0
+pydantic==2.14.1
+pydantic-settings==2.16.1
+databricks-sql-connector[pyarrow]==4.9.0
+databricks-sdk==0.167.0

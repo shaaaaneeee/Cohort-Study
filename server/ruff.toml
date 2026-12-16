@@ -1,18 +1,19 @@
 # Lint settings (dev only; not used by the Databricks App).
-line-length = 100
+line-length = 125
 target-version = "py311"
 
 [lint]
 select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "N", "S", "C4", "PT", "LOG", "G"]
 ignore = [
     "S101",    # asserts state invariants for the type checker
-    "S608",    # the SQL builder writes only names checked against the mapping; values are bound
+    "S608",    # SQL is built only from names checked against a strict pattern and escaped literals
     "RUF001",  # the explanatory text uses typographic characters on purpose
     "RUF002",
     "RUF003",
-    "N806",    # X for a design matrix is the statistical convention
-    "N803",
 ]
 
 [lint.isort]
 known-first-party = ["app"]
+
+[lint.per-file-ignores]
+"tests/*" = ["PT018"]  # compound asserts read better in these scenario tests

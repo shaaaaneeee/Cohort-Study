@@ -1,0 +1,14 @@
+# Runs the cohort-builder MCP server as a Databricks App, serving its tools at /mcp.
+# Databricks installs requirements.txt with pip (Python 3.11).
+command: ["python", "-m", "app"]
+
+env:
+  # The SQL warehouse added to the app as a resource with the key "sql-warehouse".
+  - name: DATABRICKS_WAREHOUSE_ID
+    valueFrom: sql-warehouse
+  # Genie Code calls /mcp from the workspace page, so the workspace must be an allowed origin.
+  # HEALIX: replace with the Healix workspace URL (https://..., no trailing slash).
+  - name: CORS_ORIGINS
+    value: https://dbc-0bb9dc69-9647.cloud.databricks.com
+  - name: LOG_FORMAT
+    value: text
