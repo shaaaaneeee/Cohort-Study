@@ -251,3 +251,8 @@ def test_build_grants_read_to_the_caller():
 def test_grant_refuses_odd_addresses():
     assert cd.grant_read_sql(f"{S}.c", "x`; DROP TABLE y; --@a.com") is None
     assert cd.grant_read_sql(f"{S}.c", "") is None
+
+
+def test_instructions_forbid_doing_it_yourself_when_a_tool_fails():
+    from app.mcp_server import INSTRUCTIONS
+    assert "Never build or check the cohort with your own SQL" in INSTRUCTIONS

@@ -47,6 +47,10 @@ own data, with every definitional choice made by the user. Work in this order:
 5. build_cohort only after the user says yes to that exact definition, with the
    confirmation_code from its preview. Report the numbers exactly as the tool returns them.
 
+If a tool fails (an error, a sign-in or token error, a timeout), stop and tell the user what
+failed; they can retry. Never build or check the cohort with your own SQL instead: that skips
+the checks these tools make.
+
 Condition labels are matched exactly as stored; never translate them into codes the data does
 not contain. A patient with no reading fails that criterion; missing is never treated as 0.
 """
