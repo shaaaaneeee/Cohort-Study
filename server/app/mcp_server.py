@@ -20,7 +20,7 @@ from typing import Any
 
 from app import __version__
 from app import cohort as cd
-from app.mcp_protocol import McpServer
+from app.mcp_protocol import McpServer, caller_email
 
 log = logging.getLogger(__name__)
 
@@ -176,12 +176,15 @@ def build_mcp(run: Runner, dialect: cd.Dialect = cd.DATABRICKS) -> McpServer:
         return {"ok": True,
                 "mapping": cd.describe_mapping(mapping),
                 "definition": [cd.describe_criterion(c, mapping) for c in criteria],
+                "choices_to_confirm": cd.choices(mapping, criteria),
                 "attrition": steps,
                 "cohort_size": size,
                 "warnings": warnings,
                 "confirmation_code": cd.definition_code(mapping, criteria),
-                "next": ("Show the user the definition and these counts and ask them to confirm. "
-                         "Call build_cohort only after they say yes.")}
+                "next": ("Show the user the definition, these counts and every item in "
+                         "choices_to_confirm. Any choice the user did not make themselves (how "
+                         "readings are combined, the window, the cut-off and operator) must be "
+                         "asked, not assumed. Call build_cohort only after they say yes.")}
 
     @mcp.tool({"mapping": MAPPING, "criteria": CRITERIA,
                "output_table": {"type": "string", "description": "New table, catalog.schema.table."},
@@ -209,9 +212,18 @@ def build_mcp(run: Runner, dialect: cd.Dialect = cd.DATABRICKS) -> McpServer:
         cols, rows = run(cd.verify_sql(mapping, criteria, output_table, dialect))
         check = dict(zip(cols, rows[0], strict=True))
         extra, missing, n = int(check["extra"]), int(check["missing"]), int(check["n"])
+        readable_by = None
+        grant = cd.grant_read_sql(output_table, caller_email.get() or "")
+        if grant:
+            try:
+                run(grant)
+                readable_by = caller_email.get()
+            except Exception:
+                log.warning("could not grant read access on the new cohort table", exc_info=True)
         return {"ok": extra == 0 and missing == 0,
                 "output_table": output_table,
                 "patients": n,
+                "readable_by": readable_by or "the app only (no signed-in user to grant to)",
                 "verified": f"{extra} patients in the table but not the definition, "
                             f"{missing} in the definition but not the table",
                 "definition": {"mapping": mapping, "criteria": criteria,

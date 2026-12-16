@@ -211,3 +211,43 @@ def test_databricks_sql_shape():
     assert "datediff(r.test_date, x.enrollment_date) BETWEEN -365 AND -1" in sql
     assert "COALESCE" in sql and "E11" not in sql
     assert cd.DATABRICKS.text("a\\'b") == "'a\\\\''b'"
+
+
+def test_preview_lists_choices_to_confirm(call):
+    out = call("preview_cohort", mapping=MAPPING, criteria=CRITERIA)
+    assert "hba1c_value: readings combined by mean, over days -365 to -1 from the index date" in out["choices_to_confirm"]
+    assert "cut-off: hba1c_value > 8.0" in out["choices_to_confirm"]
+    assert "asked, not assumed" in out["next"]
+
+
+def test_build_grants_read_to_the_caller():
+    seen = []
+    con = duckdb.connect()
+    con.execute(SEED)
+
+    def run(sql):
+        if sql.startswith("GRANT"):
+            seen.append(sql)
+            return [], []
+        cur = con.execute(sql)
+        cols = [d[0] for d in cur.description] if cur.description else []
+        return cols, (cur.fetchall() if cur.description else [])
+
+    client = TestClient(create_app(Settings(log_format="text"), run=run, dialect=cd.DUCKDB))
+
+    def call(tool, **args):
+        r = client.post("/mcp", headers={"X-Forwarded-Email": "analyst@example.com"},
+                        json={"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                              "params": {"name": tool, "arguments": args}})
+        return json.loads(r.json()["result"]["content"][0]["text"])
+
+    crit = [{"kind": "condition", "labels": ["diabetes"]}]
+    code = call("preview_cohort", mapping=MAPPING, criteria=crit)["confirmation_code"]
+    out = call("build_cohort", mapping=MAPPING, criteria=crit, output_table=f"{S}.c2", confirmation_code=code)
+    assert seen == [f"GRANT SELECT ON TABLE {S}.c2 TO `analyst@example.com`"]
+    assert out["readable_by"] == "analyst@example.com"
+
+
+def test_grant_refuses_odd_addresses():
+    assert cd.grant_read_sql(f"{S}.c", "x`; DROP TABLE y; --@a.com") is None
+    assert cd.grant_read_sql(f"{S}.c", "") is None

@@ -15,6 +15,7 @@ revisions 2024-11-05 to 2025-11-25. A client of the newer stateless revision
 probes server/discover first and falls back to initialize on -32601.
 """
 
+import contextvars
 import inspect
 import json
 import logging
@@ -28,6 +29,10 @@ from starlette.responses import JSONResponse, Response
 from starlette.types import Receive, Scope, Send
 
 log = logging.getLogger(__name__)
+
+# The signed-in user Databricks Apps put in front of the app (X-Forwarded-Email), for the
+# tool that is running. None outside a Databricks App.
+caller_email: contextvars.ContextVar[str | None] = contextvars.ContextVar("caller_email", default=None)
 
 PROTOCOL_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 
@@ -150,6 +155,7 @@ class McpServer:
         await response(scope, receive, send)
 
     async def _post(self, request: Request) -> Response:
+        caller_email.set(request.headers.get("x-forwarded-email") or None)
         try:
             body = json.loads(await request.body())
         except ValueError:

@@ -390,6 +390,33 @@ def verify_sql(mapping: dict, criteria: list, output_table: str, d: Dialect) -> 
             f"  (SELECT COUNT(*) FROM {out}) AS n")
 
 
+_EMAIL = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
+
+
+def grant_read_sql(output_table: str, email: str) -> str | None:
+    """GRANT SELECT on a new cohort table to the user who built it (the app owns the table,
+    so without this they cannot read it). None if the address does not look like one."""
+    if not isinstance(email, str) or not _EMAIL.match(email):
+        return None
+    return f"GRANT SELECT ON TABLE {table(output_table)} TO `{email}`"
+
+
+def choices(mapping: dict, criteria: list) -> list[str]:
+    """Every definitional choice in this definition, in plain words, for the user to confirm."""
+    out = []
+    used = {c.get("measure") for c in criteria if c.get("kind") == "measure"}
+    for m in mapping.get("measures", []) or []:
+        if m.get("name") not in used:
+            continue
+        win = (f"days {m['window_days'][0]} to {m['window_days'][1]} from the index date"
+               if m.get("window_days") is not None else "all readings, any date")
+        out.append(f"{m['name']}: readings combined by {m['aggregation']}, over {win}")
+    for c in criteria:
+        if c["kind"] in ("measure", "age", "attribute"):
+            out.append(f"cut-off: {describe_criterion(c, mapping)}")
+    return out
+
+
 def labels_present_sql(c: dict, mapping: dict, d: Dialect) -> str:
     m = mapping["conditions"]
     labels = ", ".join(d.text(x) for x in c["labels"])
