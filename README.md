@@ -65,5 +65,5 @@ ruff check .
 3. Set `CORS_ORIGINS` in `app.yaml` to the workspace URL, deploy, and add `<app-url>/mcp` as an
    MCP connector in Genie.
 
-The skill that goes with it (workflow, guardrails, Singapore cut-offs) is `skills/cohort-builder`
-in the private repo `cohort-builder-test`.
+The skill that goes with it (workflow, guardrails, Singapore cut-offs) is
+`skills/cohort-definition` in the repo `cohort-builder-test`.
