@@ -157,7 +157,10 @@ def frame(cols: list[str], rows: Any, study: dict) -> tuple[pd.DataFrame, dict[s
     sizes = {"cohort": n_all, "missing_values_excluded": n_all - len(complete)}
     df = complete.copy()
     df["_t"] = (df[tcol].astype(str) == str(study["treatment"]["treated_value"])).astype(int)
-    y = pd.to_numeric(df[ocol], errors="coerce")
+    try:
+        y = df[ocol].astype(float)
+    except (TypeError, ValueError):
+        y = pd.Series(np.nan, index=df.index)
     if y.isna().any():
         raise StudyError([f"Outcome column {ocol} is not numeric."])
     if study["outcome"]["type"] == "binary" and not set(y.unique()) <= {0, 1}:
@@ -175,9 +178,10 @@ def design_matrix(df: pd.DataFrame, covariates: list[str]) -> pd.DataFrame:
     parts = []
     for c in covariates:
         s = df[c]
-        num = pd.to_numeric(s, errors="coerce") if s.dtype != bool else None
-        if num is not None and num.notna().all() and s.dtype != object:
-            parts.append(num.astype(float).rename(c))
+        # The warehouse returns some numbers as Decimal (object dtype): numbers stay numbers,
+        # only text is split into levels.
+        if not s.map(lambda v: isinstance(v, str)).any():
+            parts.append(s.astype(float).rename(c))
         else:
             dummies = pd.get_dummies(s.astype(str), prefix=c, prefix_sep="=", dtype=float)
             parts.append(dummies)

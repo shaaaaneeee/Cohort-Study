@@ -179,3 +179,12 @@ def test_evalue_matches_the_skill():
     e = sd.evalue(0.72, 0.55, 0.94)
     assert e["evalue_point"] == pytest.approx(2.13, abs=0.01)
     assert e["evalue_ci"] == pytest.approx(1.32, abs=0.01)
+
+
+def test_decimal_numbers_from_the_warehouse_stay_numeric():
+    from decimal import Decimal
+    df = pd.DataFrame({"age": [Decimal("60"), Decimal("71"), Decimal("55")], "sex": ["F", "M", "F"],
+                       "flag": [True, False, True]})
+    x = sd.design_matrix(df, ["age", "sex", "flag"])
+    assert list(x.columns) == ["age", "sex=F", "sex=M", "flag"]
+    assert x["age"].tolist() == [60.0, 71.0, 55.0]
