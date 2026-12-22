@@ -7,3 +7,7 @@ pydantic==2.14.1
 pydantic-settings==2.16.1
 databricks-sql-connector[pyarrow]==4.9.0
 databricks-sdk==0.167.0
+numpy==2.4.6
+pandas==2.3.3
+scipy==1.17.1
+statsmodels==0.15.0

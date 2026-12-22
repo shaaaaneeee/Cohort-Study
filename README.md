@@ -1,9 +1,10 @@
 # Cohort Builder MCP
 
 An MCP server that lets AI agents (Genie Code, Genie One, the AI Playground) build a
-patient cohort on **any** dataset in Unity Catalog, with every definitional choice made by
-the user. It only builds cohorts: the earlier study server (matching, outcome models) is on
-the branch [`study-mcp`](../../tree/study-mcp).
+patient cohort on **any** dataset in Unity Catalog, then run a cohort study on it, with every
+choice made by the user. The study tools follow the workflow and guardrails of the
+[rwe-cohortstudy](https://github.com/databricks-solutions/vital-skills) skill and were written
+fresh; the earlier study server is kept on the branch [`study-mcp`](../../tree/study-mcp).
 
 ## Tools
 
@@ -14,7 +15,23 @@ the branch [`study-mcp`](../../tree/study-mcp).
 | `preview_cohort` | The definition in plain words, patients left after each criterion (and how many had no reading), and a confirmation code. Read-only. |
 | `build_cohort` | Creates the cohort table, only with the code from a preview of that exact definition; verifies it (0 extra, 0 missing) and returns the SQL that rebuilds it. |
 
-Nothing is configured per dataset: the **mapping** travels with each call, so the same server
+| `define_study` | The study (PICO, intervention/comparator column and value, outcome, baseline covariates, caliper) checked against the cohort table; plain-words summary, choices to confirm, group sizes, confirmation code. Read-only. |
+| `check_balance` | Propensity score (logistic, AUC), common support (outside it: counted and trimmed), 1:1 nearest-neighbour matching on logit(PS) with the user's caliper, SMD before/after, Table 1. Read-only. |
+| `estimate_effect` | Only if every SMD < 0.1: binary outcome → OR, RR, RD; continuous → mean difference; each with 95% CI (HC1 robust SE) and an E-value. |
+
+### rwe-cohortstudy guardrails, in code
+
+| Guardrail | Enforced by |
+|---|---|
+| 1 Baseline confounders only | `define_study` refuses until the user confirms every covariate was measured before time zero |
+| 2 Common support | patients outside it are reported and trimmed before matching |
+| 3 No effect before balance | `estimate_effect` re-runs the matching and refuses while any SMD ≥ 0.1 |
+| 4 No unadjusted causal claim | crude rates are returned labelled "descriptive only" |
+| 5 95% CI, robust SE | every estimate; HC1 standard errors |
+| 6 Sensitivity analysis | an E-value comes with every effect |
+| 7 PH test before Cox | time-to-event is refused until a Cox model with a Schoenfeld test is added |
+
+Nothing is configured per dataset: the **mapping** and the **study** travels with each call, so the same server
 works on any tables. The server writes and runs the SQL; the agent only passes the user's choices.
 
 ## Rules the server enforces

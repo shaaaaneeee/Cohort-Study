@@ -91,12 +91,13 @@ def call(db):
     return call
 
 
-def test_lists_exactly_the_four_builder_tools(call):
+def test_lists_the_builder_then_study_tools(call):
     client = TestClient(create_app(Settings(log_format="text"), run=lambda s: ([], []),
                                    dialect=cd.DUCKDB))
     r = client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
     names = [t["name"] for t in r.json()["result"]["tools"]]
-    assert names == ["describe_tables", "check_mapping", "preview_cohort", "build_cohort"]
+    assert names == ["describe_tables", "check_mapping", "preview_cohort", "build_cohort",
+                     "define_study", "check_balance", "estimate_effect"]
 
 
 def test_describe_shows_stored_labels(call):
