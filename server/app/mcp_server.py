@@ -277,8 +277,11 @@ def build_mcp(run: Runner, dialect: cd.Dialect = cd.DATABRICKS) -> McpServer:
         _, sizes = loaded
         return {"ok": True, "study": sd.describe(study), "choices_to_confirm": sd.choices(study),
                 "sizes": sizes, "confirmation_code": sd.code(study),
-                "next": ("Show the user this summary and every item in choices_to_confirm. After "
-                         "they say yes, call check_balance with the confirmation_code.")}
+                "next": ("Ask the user about every item in choices_to_confirm as a question, and say "
+                         "which ones you filled in yourself rather than the user: the covariates "
+                         "(and that each was measured before time zero) and the caliper are the "
+                         "user's decisions. Call check_balance with the confirmation_code only after "
+                         "the user has answered each one.")}
 
     @mcp.tool({"study": STUDY, "confirmation_code": CODE})
     def check_balance(study: dict, confirmation_code: str) -> dict[str, Any]:
