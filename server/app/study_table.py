@@ -271,9 +271,11 @@ def select_sql(spec: dict, d: Dialect) -> str:
 def preview_sql(spec: dict, d: Dialect) -> str:
     """Per group: patients, outcome mean, and (once) cohort patients with no time zero."""
     name = ident(spec["outcome"]["name"])
-    return (f"WITH s AS ({select_sql(spec, d)}),\n g AS (\n  {_group_sql(spec, d)}\n)\n"
+    # The outer CTE names must differ from the inner ones (g, c0.., e): Spark refuses a nested
+    # CTE that reuses an outer name.
+    return (f"WITH s AS ({select_sql(spec, d)}),\n tz AS (\n  {_group_sql(spec, d)}\n)\n"
             f"SELECT s.study_group, COUNT(*) AS patients, AVG(CAST(s.{name} AS DOUBLE)) AS outcome_mean,\n"
-            f"       (SELECT COUNT(*) FROM g WHERE g.index_date IS NULL) AS no_time_zero\n"
+            f"       (SELECT COUNT(*) FROM tz WHERE tz.index_date IS NULL) AS no_time_zero\n"
             f"  FROM s GROUP BY s.study_group")
 
 

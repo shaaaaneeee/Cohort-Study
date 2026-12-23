@@ -162,3 +162,12 @@ def test_condition_covariate_from_a_year_column(call):
     out = call("build_study_table", spec=spec, output_table=f"{S}.st3", confirmation_code=st.code(spec))
     r = rows(call, f"{S}.st3")
     assert out["ok"] and r["m1"]["diabetes"] == 1 and r["m2"]["diabetes"] == 0  # same year: not counted
+
+
+def test_no_cte_name_is_reused_inside_a_nested_cte():
+    import re
+
+    from app.cohort import DATABRICKS
+    sql = st.preview_sql(SPEC, DATABRICKS)
+    names = re.findall(r"(?:WITH|,)\s*(\w+) AS \(", sql)
+    assert len(names) == len(set(names)), names
