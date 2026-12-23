@@ -61,7 +61,7 @@ def client():
         cur = con.execute(sql)
         return [d[0] for d in cur.description or []], cur.fetchall()
 
-    app = create_app(Settings(databricks_warehouse_id="x"), run=run, dialect=cd.DUCKDB)
+    app = create_app(Settings(databricks_warehouse_id="x", output_schemas=[S]), run=run, dialect=cd.DUCKDB)
     with TestClient(app) as tc:
         yield tc
 

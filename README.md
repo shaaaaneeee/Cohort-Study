@@ -15,6 +15,8 @@ fresh; the earlier study server is kept on the branch [`study-mcp`](../../tree/s
 | `preview_cohort` | The definition in plain words, patients left after each criterion (and how many had no reading), and a confirmation code. Read-only. |
 | `build_cohort` | Creates the cohort table, only with the code from a preview of that exact definition; verifies it (0 extra, 0 missing) and returns the SQL that rebuilds it. |
 
+| `preview_study_table` | From a built cohort, the one-row-per-patient study table: study_group, index_date (time zero), baseline covariates (only before time zero), outcome (only after it). Groups, descriptive outcome rate, choices to confirm, a code. Read-only. |
+| `build_study_table` | Creates it, only with that code; verifies it (0 extra, 0 missing) and returns what `define_study` needs. |
 | `define_study` | The study (PICO, intervention/comparator column and value, outcome, baseline covariates, caliper) checked against the cohort table; plain-words summary, choices to confirm, group sizes, confirmation code. Read-only. |
 | `check_balance` | Propensity score (logistic, AUC), common support (outside it: counted and trimmed), 1:1 nearest-neighbour matching on logit(PS) with the user's caliper, SMD before/after, Table 1. Read-only. |
 | `estimate_effect` | Only if every SMD < 0.1: binary outcome → OR, RR, RD; continuous → mean difference; each with 95% CI (HC1 robust SE) and an E-value. |
@@ -35,6 +37,10 @@ Nothing is configured per dataset: the **mapping** and the **study** travels wit
 works on any tables. The server writes and runs the SQL; the agent only passes the user's choices.
 
 ## Rules the server enforces
+
+- Tables are only created in the schemas in `OUTPUT_SCHEMAS` (`app.yaml`; on Healix, the sandbox schema only). Anything else is refused.
+- `"exclude": true` on a condition criterion keeps only patients without it (e.g. prior cancer before the index date).
+- The study table's comparator time zero, outcome window and look-back have no defaults: the user chooses them.
 
 - No defaults for definitional choices: every cut-off, operator, aggregation (mean, max, min,
   latest, count) and time window must be given.

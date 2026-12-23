@@ -77,7 +77,7 @@ def call(db):
         cols = [d[0] for d in cur.description] if cur.description else []
         return cols, (cur.fetchall() if cur.description else [])
 
-    client = TestClient(create_app(Settings(log_format="text"), run=run, dialect=cd.DUCKDB))
+    client = TestClient(create_app(Settings(log_format="text", output_schemas=[S]), run=run, dialect=cd.DUCKDB))
 
     def call(tool, **args):
         r = client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/call",
@@ -97,6 +97,7 @@ def test_lists_the_builder_then_study_tools(call):
     r = client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
     names = [t["name"] for t in r.json()["result"]["tools"]]
     assert names == ["describe_tables", "check_mapping", "preview_cohort", "build_cohort",
+                     "preview_study_table", "build_study_table",
                      "define_study", "check_balance", "estimate_effect"]
 
 
@@ -234,7 +235,7 @@ def test_build_grants_read_to_the_caller():
         cols = [d[0] for d in cur.description] if cur.description else []
         return cols, (cur.fetchall() if cur.description else [])
 
-    client = TestClient(create_app(Settings(log_format="text"), run=run, dialect=cd.DUCKDB))
+    client = TestClient(create_app(Settings(log_format="text", output_schemas=[S]), run=run, dialect=cd.DUCKDB))
 
     def call(tool, **args):
         r = client.post("/mcp", headers={"X-Forwarded-Email": "analyst@example.com"},
@@ -257,3 +258,36 @@ def test_grant_refuses_odd_addresses():
 def test_instructions_forbid_doing_it_yourself_when_a_tool_fails():
     from app.mcp_server import INSTRUCTIONS
     assert "Never build or check the cohort with your own SQL" in INSTRUCTIONS
+
+
+def test_exclusion_keeps_only_patients_without_the_condition(call):
+    # p1 also has hypertension: excluding it leaves the other adults with diabetes over 8.0
+    crit = [{"kind": "condition", "labels": ["diabetes"]},
+            {"kind": "condition", "labels": ["hypertension"], "exclude": True}]
+    out = call("preview_cohort", mapping=MAPPING, criteria=crit)
+    assert out["definition"][1] == "does NOT have 'hypertension'"
+    assert any(c.startswith("exclusion:") for c in out["choices_to_confirm"])
+    with_dx = out["attrition"][1]["patients"]
+    assert out["attrition"][2]["patients"] == with_dx - 1
+
+
+def test_exclusion_of_a_label_nobody_has_is_a_warning(call):
+    crit = [{"kind": "condition", "labels": ["diabetes"]},
+            {"kind": "condition", "labels": ["cancer"], "exclude": True}]
+    out = call("preview_cohort", mapping=MAPPING, criteria=crit)
+    assert out["ok"] and any("cancer" in w for w in out["warnings"])
+
+
+def test_only_conditions_can_be_exclusions(call):
+    crit = [{"kind": "measure", "measure": "hba1c_value", "op": ">", "value": 8.0, "exclude": True}]
+    out = call("preview_cohort", mapping=MAPPING, criteria=crit)
+    assert not out["ok"] and "only condition" in " ".join(out["problems"])
+
+
+def test_build_refuses_a_schema_outside_the_allowed_ones(call):
+    call.db.execute("CREATE SCHEMA workspace.prod")
+    code = call("preview_cohort", mapping=MAPPING, criteria=CRITERIA)["confirmation_code"]
+    out = call("build_cohort", mapping=MAPPING, criteria=CRITERIA,
+               output_table="workspace.prod.cohort", confirmation_code=code)
+    assert not out["ok"] and "outside the schemas" in out["error"]
+    assert not call.db.execute("SELECT * FROM information_schema.tables WHERE table_schema = 'prod'").fetchall()

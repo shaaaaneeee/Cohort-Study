@@ -12,3 +12,7 @@ env:
     value: https://dbc-0bb9dc69-9647.cloud.databricks.com
   - name: LOG_FORMAT
     value: text
+  # Schemas the tools may create cohort and study tables in (comma-separated catalog.schema).
+  # Nothing is written anywhere else. HEALIX: set this to the sandbox schema only.
+  - name: OUTPUT_SCHEMAS
+    value: workspace.cohort

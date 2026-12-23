@@ -41,7 +41,7 @@ def create_app(
     configure_logging(settings.log_level, settings.log_format)
     run = run or databricks_runner(settings)
     from app.cohort import DATABRICKS
-    mcp = build_mcp(run, dialect or DATABRICKS)
+    mcp = build_mcp(run, dialect or DATABRICKS, settings.output_schemas)
 
     app = FastAPI(title="Cohort builder MCP server", version=__version__,
                   docs_url=None, redoc_url=None)

@@ -7,6 +7,11 @@ Cohort tools, in the order an agent uses them:
     preview_cohort    read-only: patients left after each criterion, and a confirmation code
     build_cohort      creates the cohort table, only with the code from a preview, and verifies it
 
+Study table (app/study_table.py):
+
+    preview_study_table  read-only: the cohort as one row per patient for a study; a code
+    build_study_table    creates it, only with that code, and verifies it
+
 Study tools (the rwe-cohortstudy workflow and guardrails, see app/study.py):
 
     define_study      the study question (PICO) and its columns, checked; a confirmation code
@@ -27,6 +32,7 @@ from typing import Any
 from app import __version__
 from app import cohort as cd
 from app import study as sd
+from app import study_table as st
 from app.mcp_protocol import McpServer, caller_email
 
 log = logging.getLogger(__name__)
@@ -52,7 +58,10 @@ own data, with every definitional choice made by the user. Work in this order:
    (another cut-off they pick, drop a criterion, or stop): never loosen or swap a criterion
    yourself, and never invent a cut-off.
 5. build_cohort only after the user says yes to that exact definition, with the
-   confirmation_code from its preview. Report the numbers exactly as the tool returns them.
+   confirmation_code from its preview. A condition with "exclude": true keeps only patients
+   without it (e.g. prior cancer before the index date). Tables can only be written to the
+   schemas this server allows; if a name is refused, ask the user for one there. Report the
+   numbers exactly as the tool returns them.
 
 If a tool fails (an error, a sign-in or token error, a timeout), stop and tell the user what
 failed; they can retry. Never build or check the cohort with your own SQL instead: that skips
@@ -64,14 +73,19 @@ not contain. A patient with no reading fails that criterion; missing is never tr
 Study (comparing an outcome between an intervention and a comparator group in a cohort table),
 following the rwe-cohortstudy workflow:
 
-6. define_study: the user states the question, population, intervention, comparator, outcome and
+6. preview_study_table, then build_study_table (with its confirmation_code): from the built
+   cohort, a one-row-per-patient table with study_group, index_date (time zero), baseline
+   covariates (only before time zero) and the outcome (only after it). Which table defines the
+   intervention group, the comparator's time zero, the outcome window and the look-back are the
+   user's choices: ask each, never fill one in.
+7. define_study: the user states the question, population, intervention, comparator, outcome and
    follow-up, which column and value mean the intervention group, the outcome column, the
    baseline covariates, and the caliper. Ask for each; never fill one in yourself. Ask the user
    to confirm every covariate was measured before time zero (treatment start): never put a
    post-treatment variable in. Show the summary and choices_to_confirm; wait for a yes.
-7. check_balance with that confirmation_code. Show the stages (including how many patients were
+8. check_balance with that confirmation_code. Show the stages (including how many patients were
    outside common support and trimmed), the PS model and the balance table.
-8. estimate_effect only if balance holds (every SMD < 0.1). If it does not, tell the user which
+9. estimate_effect only if balance holds (every SMD < 0.1). If it does not, tell the user which
    covariates are unbalanced and let them choose: another caliper, dropping a covariate, or stop.
    Drop a covariate only if the user explicitly agrees to drop that one; never drop or swap one
    yourself, and say in the report which covariates were dropped to reach balance.
@@ -103,10 +117,29 @@ STUDY = {"type": "object", "description": (
     "covariates: [baseline confounder columns]. covariates_before_time_zero: true only once the "
     "user confirmed it. caliper: max match distance in SD of logit(PS), e.g. 0.2.")}
 CODE = {"type": "string", "description": "From define_study for this exact study."}
+STUDY_TABLE = {"type": "object", "description": (
+    "How to turn a built cohort into a study table; every value is the user's choice. "
+    "cohort_table: from build_cohort. mapping: the cohort's mapping (patients, conditions). "
+    "intervention: {table, patient_id, date}: patients in it are the intervention group, time zero "
+    "= their earliest date. comparator_index: time zero for everyone else, {fixed_date: 'YYYY-MM-DD'} "
+    "or {table, patient_id, date}. outcome: {name, table, patient_id, date, test_col?, test_value?, "
+    "window_days: [from>=0, to] days after time zero, type: binary|count}. covariates: {age: bool, "
+    "sex: bool, attributes: [..], conditions: [{name, labels: [as stored]}], prior_events_days: int "
+    "or null}; all measured before time zero.")}
 
 
-def build_mcp(run: Runner, dialect: cd.Dialect = cd.DATABRICKS) -> McpServer:
+def build_mcp(run: Runner, dialect: cd.Dialect = cd.DATABRICKS,
+              output_schemas: Sequence[str] = ()) -> McpServer:
     mcp = McpServer("cohort-builder", __version__, INSTRUCTIONS)
+    allowed = sorted({s.strip().lower() for s in output_schemas if s.strip()})
+
+    def output_problem(output_table: str) -> str | None:
+        """Tables are written only to the schemas the app is configured for (a sandbox)."""
+        schema = ".".join(output_table.split(".")[:2]).lower()
+        if schema in allowed:
+            return None
+        return (f"{output_table} is outside the schemas this server may write to "
+                f"({', '.join(allowed) or 'none configured'}). Ask the user for a table name in one of them.")
 
     def schema_of(tables: list[str]) -> dict[str, list[str]]:
         out: dict[str, list[str]] = {}
@@ -187,6 +220,9 @@ def build_mcp(run: Runner, dialect: cd.Dialect = cd.DATABRICKS) -> McpServer:
                 _, rows = run(cd.labels_present_sql(c, mapping, dialect))
                 present = {r[0] for r in rows}
                 missing = [x for x in c["labels"] if x not in present]
+                if len(missing) == len(c["labels"]) and c.get("exclude"):
+                    absent += missing  # an exclusion nobody has removes no one: a warning, not an error
+                    continue
                 if len(missing) == len(c["labels"]):
                     return {"ok": False, "problems": [
                         f"None of {c['labels']} is stored in the conditions table. Use labels "
@@ -244,6 +280,9 @@ def build_mcp(run: Runner, dialect: cd.Dialect = cd.DATABRICKS) -> McpServer:
         sources = {t.lower() for t in cd.mapping_columns(mapping)}
         if output_table.lower() in sources:
             return {"ok": False, "error": "output_table is one of the source tables; pick a new name."}
+        guard = output_problem(output_table)
+        if guard:
+            return {"ok": False, "error": guard}
         sql = cd.build_sql(mapping, criteria, output_table, dialect)
         run(sql)
         cols, rows = run(cd.verify_sql(mapping, criteria, output_table, dialect))
@@ -267,6 +306,107 @@ def build_mcp(run: Runner, dialect: cd.Dialect = cd.DATABRICKS) -> McpServer:
                                "confirmation_code": confirmation_code},
                 "sql": sql,
                 "next": "Report these numbers exactly as given. The sql rebuilds the same cohort."}
+
+    def _study_table_check(spec: Any) -> dict[str, Any] | None:
+        p = st.problems(spec)
+        if p:
+            return {"ok": False, "problems": p}
+        need = st.required_columns(spec)
+        have = schema_of(sorted(need))
+        problems = []
+        for tbl, cols in sorted(need.items()):
+            got = {c.lower() for c in have.get(tbl, [])}
+            if not got:
+                problems.append(f"Table {tbl} was not found, or the app cannot read it.")
+                continue
+            missing = sorted(c for c in cols if c.lower() not in got)
+            if missing:
+                problems.append(f"Table {tbl} has no column {', '.join(missing)}.")
+        return {"ok": False, "problems": problems} if problems else None
+
+    @mcp.tool({"spec": STUDY_TABLE})
+    def preview_study_table(spec: dict) -> dict[str, Any]:
+        """Step 6a. Read-only. From a built cohort, the study table that would be made: one row
+        per patient with study_group (intervention / comparator), index_date (time zero), the
+        baseline covariates (all measured before time zero) and the outcome (only after it).
+        Returns the plan in plain words, patients and outcome rate per group (descriptive only),
+        the choices to confirm, and a confirmation_code."""
+        err = _study_table_check(spec)
+        if err:
+            return err
+        cols, rows = run(st.preview_sql(spec, dialect))
+        groups, no_tz = {}, 0
+        for r in rows:
+            row = dict(zip(cols, r, strict=True))
+            groups[row["study_group"]] = {"patients": int(row["patients"]),
+                                          "outcome_mean": round(float(row["outcome_mean"] or 0), 4)}
+            no_tz = int(row["no_time_zero"] or 0)
+        warnings = []
+        for g in st.GROUPS:
+            n = groups.get(g, {}).get("patients", 0)
+            if n < sd.MIN_PER_GROUP:
+                warnings.append(f"Only {n} patients in the {g} group (need {sd.MIN_PER_GROUP} to compare). "
+                                "Tell the user; they decide what to change.")
+        if no_tz:
+            warnings.append(f"{no_tz} cohort patients have no time zero and are left out.")
+        return {"ok": True, "plan": st.describe(spec), "choices_to_confirm": st.choices(spec),
+                "groups": groups, "covariate_columns": st.covariate_columns(spec),
+                "warnings": warnings,
+                "note": "Outcome rates here are unadjusted and descriptive only, not an effect.",
+                "confirmation_code": st.code(spec),
+                "next": ("Ask the user about every item in choices_to_confirm, saying which ones you "
+                         "filled in yourself. Call build_study_table only after they say yes.")}
+
+    @mcp.tool({"spec": STUDY_TABLE,
+               "output_table": {"type": "string", "description": "New table, catalog.schema.table."},
+               "confirmation_code": {"type": "string",
+                                     "description": "From preview_study_table for this exact spec."}})
+    def build_study_table(spec: dict, output_table: str, confirmation_code: str) -> dict[str, Any]:
+        """Step 6b. Creates the study table, only with the code from its preview, and verifies it
+        (0 extra, 0 missing patients). Returns what define_study needs and the SQL."""
+        err = _study_table_check(spec)
+        if err:
+            return err
+        try:
+            cd.table(output_table)
+        except cd.DefinitionError as e:
+            return {"ok": False, "problems": e.problems}
+        if confirmation_code != st.code(spec):
+            return {"ok": False, "error": (
+                "This study table has not been confirmed. Call preview_study_table with it, show the "
+                "user the result, and build only after they say yes, with that confirmation_code.")}
+        if output_table.lower() in {t.lower() for t in st.required_columns(spec)}:
+            return {"ok": False, "error": "output_table is one of the source tables; pick a new name."}
+        guard = output_problem(output_table)
+        if guard:
+            return {"ok": False, "error": guard}
+        sql = st.build_sql(spec, output_table, dialect)
+        run(sql)
+        cols, rows = run(st.verify_sql(spec, output_table, dialect))
+        check = dict(zip(cols, rows[0], strict=True))
+        extra, missing, n = int(check["extra"]), int(check["missing"]), int(check["n"])
+        readable_by = None
+        grant = cd.grant_read_sql(output_table, caller_email.get() or "")
+        if grant:
+            try:
+                run(grant)
+                readable_by = caller_email.get()
+            except Exception:
+                log.warning("could not grant read access on the new study table", exc_info=True)
+        o = spec["outcome"]
+        return {"ok": extra == 0 and missing == 0, "output_table": output_table, "patients": n,
+                "verified": f"{extra} extra, {missing} missing",
+                "readable_by": readable_by or "the app only (no signed-in user to grant to)",
+                "for_define_study": {
+                    "cohort_table": output_table, "patient_id": "patient_id",
+                    "treatment": {"column": "study_group", "treated_value": "intervention"},
+                    "outcome": {"column": o["name"],
+                                "type": "binary" if o["type"] == "binary" else "continuous"},
+                    "covariate_columns": st.covariate_columns(spec)},
+                "sql": sql,
+                "next": ("Report these numbers. For the study, use for_define_study in define_study; "
+                         "the design (question, follow-up), the covariates to adjust for and the "
+                         "caliper are still the user's to confirm there.")}
 
     @mcp.tool({"study": STUDY})
     def define_study(study: dict) -> dict[str, Any]:

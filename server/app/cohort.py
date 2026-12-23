@@ -14,14 +14,15 @@ A MAPPING says where things are in the user's own tables (all optional except pa
 CRITERIA are what a patient must meet, all ANDed, in the order given (that order is the
 attrition order):
 
-    {"kind": "condition", "labels": [..], "vocab"?: str, "before_index"?: bool}
+    {"kind": "condition", "labels": [..], "vocab"?: str, "before_index"?: bool, "exclude"?: bool}
     {"kind": "measure",   "measure": <mapped measure name>, "op": ">", "value": 8.0}
     {"kind": "age",       "min"?: 18, "max"?: 64}
     {"kind": "sex",       "values": [..]}
     {"kind": "attribute", "column": <mapped attribute>, "op": "=", "value": ..}
 
 Nothing has a default: every cut-off, operator, aggregation and window must be given,
-because each one is the user's choice. A patient with no reading for a measure fails that
+because each one is the user's choice. "exclude": true on a condition keeps only patients who
+do NOT have it (e.g. no prior cancer before the index date). A patient with no reading for a measure fails that
 criterion (missing is never 0). Condition labels are matched exactly as stored in the data;
 no codes are invented.
 """
@@ -219,6 +220,10 @@ def criteria_problems(criteria: Any, mapping: dict) -> list[str]:
                 problems.append(f"{where}: a vocab was given but no vocabulary column is mapped.")
             if c.get("before_index") and not (mapping.get("index") and (mapping.get("conditions") or {}).get("date")):
                 problems.append(f"{where}: before_index needs an index date and the condition's date column.")
+            if "exclude" in c and not isinstance(c["exclude"], bool):
+                problems.append(f"{where}: exclude must be true or false.")
+        elif c.get("exclude"):
+            problems.append(f"{where}: only condition criteria can be exclusions.")
         elif kind in ("measure", "attribute"):
             key = "measure" if kind == "measure" else "column"
             known = measures if kind == "measure" else attributes
@@ -254,7 +259,7 @@ def criteria_problems(criteria: Any, mapping: dict) -> list[str]:
 def describe_criterion(c: dict, mapping: dict) -> str:
     kind = c["kind"]
     if kind == "condition":
-        s = "has " + " or ".join(f"'{x}'" for x in c["labels"])
+        s = ("does NOT have " if c.get("exclude") else "has ") + " or ".join(f"'{x}'" for x in c["labels"])
         if c.get("vocab"):
             s += f" ({c['vocab']})"
         return s + (" before the index date" if c.get("before_index") else "")
@@ -338,7 +343,8 @@ def predicate(c: dict, mapping: dict, d: Dialect) -> str:
             parts.append(f"c.{ident(m['vocab'])} = {d.text(c['vocab'])}")
         if c.get("before_index"):
             parts.append(f"c.{ident(m['date'])} < b.index_date")
-        return f"EXISTS (SELECT 1 FROM {table(m['table'])} c WHERE {' AND '.join(parts)})"
+        exists = f"EXISTS (SELECT 1 FROM {table(m['table'])} c WHERE {' AND '.join(parts)})"
+        return f"NOT {exists}" if c.get("exclude") else exists
     if kind == "measure":
         return f"COALESCE(b.{ident(c['measure'])} {c['op']} {d.literal(c['value'])}, FALSE)"
     if kind == "attribute":
@@ -414,6 +420,8 @@ def choices(mapping: dict, criteria: list) -> list[str]:
     for c in criteria:
         if c["kind"] in ("measure", "age", "attribute"):
             out.append(f"cut-off: {describe_criterion(c, mapping)}")
+        if c["kind"] == "condition" and c.get("exclude"):
+            out.append(f"exclusion: {describe_criterion(c, mapping)}")
     return out
 
 

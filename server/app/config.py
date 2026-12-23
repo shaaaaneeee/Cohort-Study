@@ -23,6 +23,15 @@ class Settings(BaseSettings):
     # The SQL warehouse: the app resource "sql-warehouse".
     databricks_warehouse_id: str | None = None
     db_statement_timeout_ms: int = Field(120_000, ge=1000)
+    # Schemas (catalog.schema) the tools may create tables in. Nothing is written anywhere else.
+    output_schemas: Annotated[list[str], NoDecode] = Field(default_factory=list)
+
+    @field_validator("output_schemas", mode="before")
+    @classmethod
+    def _split_schemas(cls, value: object) -> object:
+        if isinstance(value, str):
+            return [s.strip() for s in value.split(",") if s.strip()]
+        return value
 
     @field_validator("cors_origins", mode="before")
     @classmethod
