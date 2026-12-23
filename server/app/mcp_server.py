@@ -334,7 +334,14 @@ def build_mcp(run: Runner, dialect: cd.Dialect = cd.DATABRICKS,
         err = _study_table_check(spec)
         if err:
             return err
-        cols, rows = run(st.preview_sql(spec, dialect))
+        try:
+            cols, rows = run(st.preview_sql(spec, dialect))
+        except Exception:
+            log.warning("study table preview failed", exc_info=True)
+            return {"ok": False, "error": (
+                "The warehouse could not run the study-table query. A common cause is a column of "
+                "the wrong type, e.g. a year column mapped as the conditions' date (map it as "
+                "'year'). Tell the user what failed; do not work around it with your own SQL.")}
         groups, no_tz = {}, 0
         for r in rows:
             row = dict(zip(cols, r, strict=True))

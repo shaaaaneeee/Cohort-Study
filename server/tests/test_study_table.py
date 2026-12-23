@@ -171,3 +171,10 @@ def test_no_cte_name_is_reused_inside_a_nested_cte():
     sql = st.preview_sql(SPEC, DATABRICKS)
     names = re.findall(r"(?:WITH|,)\s*(\w+) AS \(", sql)
     assert len(names) == len(set(names)), names
+
+
+def test_a_year_column_mapped_as_a_date_gives_a_clear_error(call):
+    call.db.execute(f"CREATE TABLE {S}.dxy2 (pid VARCHAR, label VARCHAR, yr INTEGER)")
+    mapping = {**MAPPING, "conditions": {"table": f"{S}.dxy2", "patient_id": "pid", "code": "label", "date": "yr"}}
+    out = call("preview_study_table", spec={**SPEC, "mapping": mapping})
+    assert not out["ok"] and "map it as 'year'" in out["error"]
