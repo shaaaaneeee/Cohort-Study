@@ -152,3 +152,13 @@ def test_the_study_tools_accept_the_built_table(call):
              "covariates": f["covariate_columns"], "covariates_before_time_zero": True, "caliper": 0.2}
     d = call("define_study", study=study)
     assert d["ok"] and d["sizes"]["intervention"] == 3 and d["sizes"]["comparator"] == 3
+
+
+def test_condition_covariate_from_a_year_column(call):
+    call.db.execute(f"CREATE TABLE {S}.dxy (pid VARCHAR, label VARCHAR, yr INTEGER)")
+    call.db.execute(f"INSERT INTO {S}.dxy VALUES ('m1','diabetes',2021),('m2','diabetes',2023)")
+    mapping = {**MAPPING, "conditions": {"table": f"{S}.dxy", "patient_id": "pid", "code": "label", "year": "yr"}}
+    spec = {**SPEC, "mapping": mapping}
+    out = call("build_study_table", spec=spec, output_table=f"{S}.st3", confirmation_code=st.code(spec))
+    r = rows(call, f"{S}.st3")
+    assert out["ok"] and r["m1"]["diabetes"] == 1 and r["m2"]["diabetes"] == 0  # same year: not counted

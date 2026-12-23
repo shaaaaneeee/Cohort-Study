@@ -120,9 +120,16 @@ def problems(spec: Any) -> list[str]:
         if a not in attrs:
             out.append(f"covariates.attributes: {a!r} is not a mapped attribute ({sorted(attrs) or 'none'}).")
     conds = cov.get("conditions", []) or []
-    if conds and not ((mapping.get("conditions") or {}).get("date")):
-        out.append("Condition covariates need the conditions table's date column in the mapping, so "
-                   "only diagnoses before the index date count.")
+    cm = mapping.get("conditions") or {}
+    if conds and not (cm.get("date") or cm.get("year")):
+        out.append("Condition covariates need the conditions table's date column (or, if only the "
+                   "year is stored, its year column as 'year') in the mapping, so only diagnoses "
+                   "before the index date count.")
+    if conds and cm.get("year") and not cm.get("date"):
+        try:
+            ident(cm["year"])
+        except Exception as e:
+            out.append(f"conditions.year: {e}")
     names = {"patient_id", "study_group", "index_date", "age_at_index", "sex", "prior_events",
              *(cov.get("attributes", []) or [])}
     if isinstance(o, dict) and isinstance(o.get("name"), str):
@@ -230,9 +237,13 @@ def select_sql(spec: dict, d: Dialect) -> str:
     for k, c in enumerate(cov.get("conditions", []) or []):
         m = mapping["conditions"]
         labels = ", ".join(d.text(x) for x in c["labels"])
+        # Only the year stored: a diagnosis counts if its year is before the index date's year
+        # (a same-year diagnosis is not counted, since it may come after time zero).
+        before = (f"x.{ident(m['date'])} < g.index_date" if m.get("date")
+                  else f"x.{ident(m['year'])} < EXTRACT(YEAR FROM g.index_date)")
         ctes.append(
             f"c{k} AS (\n  SELECT g.patient_id, MAX(CASE WHEN x.{ident(m['code'])} IN ({labels}) "
-            f"AND x.{ident(m['date'])} < g.index_date THEN 1 ELSE 0 END) AS v\n"
+            f"AND {before} THEN 1 ELSE 0 END) AS v\n"
             f"    FROM g LEFT JOIN {table(m['table'])} x ON x.{ident(m['patient_id'])} = g.patient_id\n"
             f"   GROUP BY g.patient_id\n)")
         joins.append(f"LEFT JOIN c{k} ON c{k}.patient_id = g.patient_id")
@@ -304,5 +315,5 @@ def required_columns(spec: dict) -> dict[str, set[str]]:
         add(p["table"], p["patient_id"], a)
     if cov.get("conditions"):
         m = mapping["conditions"]
-        add(m["table"], m["patient_id"], m["code"], m["date"])
+        add(m["table"], m["patient_id"], m["code"], m.get("date") or m.get("year"))
     return need
