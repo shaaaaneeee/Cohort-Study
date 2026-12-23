@@ -178,3 +178,11 @@ def test_a_year_column_mapped_as_a_date_gives_a_clear_error(call):
     mapping = {**MAPPING, "conditions": {"table": f"{S}.dxy2", "patient_id": "pid", "code": "label", "date": "yr"}}
     out = call("preview_study_table", spec={**SPEC, "mapping": mapping})
     assert not out["ok"] and "map it as 'year'" in out["error"]
+
+
+def test_comparator_index_with_both_forms_is_a_problem_not_a_crash(call):
+    out = call("preview_study_table", spec={**SPEC, "comparator_index": {"fixed_date": "2022-01-01",
+                                                                         "table": f"{S}.members"}})
+    assert not out["ok"] and "not both" in out["problems"][0]
+    spec = {**SPEC, "comparator_index": {"fixed_date": "2022-01-01", "table": None}}
+    assert call("preview_study_table", spec=spec)["ok"]

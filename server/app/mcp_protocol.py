@@ -134,9 +134,13 @@ class McpServer:
         try:
             # The tools query the warehouse and fit models: keep the event loop free.
             output = await run_in_threadpool(tool.function, **arguments)
-        except Exception:
+        except Exception as e:
             log.exception("mcp tool failed", extra={"tool": name})
-            return _result(msg_id, _content(f"Error executing tool {name}.", error=True))
+            what = str(e) if type(e).__name__ == "DataSourceError" else "an unexpected error"
+            return _result(msg_id, _content(
+                f"Error executing tool {name}: {what}. Stop and tell the user what failed; they can "
+                "retry. Do not change the request on your own to get past it, and never do the step "
+                "with your own SQL.", error=True))
         text = output if isinstance(output, str) else json.dumps(output, indent=2, default=str)
         return _result(msg_id, _content(text))
 

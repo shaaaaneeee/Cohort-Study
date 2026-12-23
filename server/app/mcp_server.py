@@ -63,8 +63,10 @@ own data, with every definitional choice made by the user. Work in this order:
    schemas this server allows; if a name is refused, ask the user for one there. Report the
    numbers exactly as the tool returns them.
 
-If a tool fails (an error, a sign-in or token error, a timeout), stop and tell the user what
-failed; they can retry. Never build or check the cohort with your own SQL instead: that skips
+If a tool answers ok: false with problems, fix those (asking the user for anything that is
+their choice) and call it again. If a tool fails (a tool error, a sign-in or token error, a
+timeout), stop and tell the user what failed; they can retry. Do not keep calling it with
+changed arguments to get past the error. Never build or check the cohort with your own SQL instead: that skips
 the checks these tools make.
 
 Condition labels are matched exactly as stored; never translate them into codes the data does

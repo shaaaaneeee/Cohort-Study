@@ -69,7 +69,9 @@ def problems(spec: Any) -> list[str]:
     out += _src_problems(spec.get("intervention"),
                          "intervention (the table listing intervention patients and their start date)")
     ci = spec.get("comparator_index")
-    if isinstance(ci, dict) and "fixed_date" in ci:
+    if isinstance(ci, dict) and ci.get("fixed_date") and ci.get("table"):
+        out.append("comparator_index: give either fixed_date or {table, patient_id, date}, not both.")
+    elif isinstance(ci, dict) and "fixed_date" in ci:
         fd = ci["fixed_date"]
         ok = isinstance(fd, str) and _DATE.match(fd)
         if ok:
@@ -303,7 +305,7 @@ def required_columns(spec: dict) -> dict[str, set[str]]:
     i = spec["intervention"]
     add(i["table"], i["patient_id"], i["date"])
     ci = spec["comparator_index"]
-    if "table" in ci:
+    if "fixed_date" not in ci:
         add(ci["table"], ci["patient_id"], ci["date"])
     o = spec["outcome"]
     add(o["table"], o["patient_id"], o["date"], o.get("test_col"))
