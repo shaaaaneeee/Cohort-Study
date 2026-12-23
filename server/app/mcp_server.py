@@ -72,7 +72,9 @@ following the rwe-cohortstudy workflow:
 7. check_balance with that confirmation_code. Show the stages (including how many patients were
    outside common support and trimmed), the PS model and the balance table.
 8. estimate_effect only if balance holds (every SMD < 0.1). If it does not, tell the user which
-   covariates are unbalanced and let them choose (another caliper or covariate set, or stop).
+   covariates are unbalanced and let them choose: another caliper, dropping a covariate, or stop.
+   Drop a covariate only if the user explicitly agrees to drop that one; never drop or swap one
+   yourself, and say in the report which covariates were dropped to reach balance.
    Report every estimate with its 95% CI and the E-value, exactly as returned. Never present
    the unadjusted numbers as an effect, and never compute an effect with your own code.
 """
@@ -300,7 +302,8 @@ def build_mcp(run: Runner, dialect: cd.Dialect = cd.DATABRICKS) -> McpServer:
             "Show the user the stages, the PS model and the balance table. "
             + ("Balance holds: estimate_effect can run." if report["balanced"] else
                f"Balance does NOT hold for {report['unbalanced_covariates']}: do not estimate an "
-               "effect. Let the user choose another caliper or covariate set, or stop."))}
+               "effect. Let the user choose: another caliper, dropping a covariate (only one the "
+               "user explicitly agrees to drop; never drop one yourself), or stop."))}
 
     @mcp.tool({"study": STUDY, "confirmation_code": CODE})
     def estimate_effect(study: dict, confirmation_code: str) -> dict[str, Any]:
