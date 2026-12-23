@@ -82,13 +82,15 @@ following the rwe-cohortstudy workflow:
    user's choices: ask each, never fill one in.
 7. define_study: the user states the question, population, intervention, comparator, outcome and
    follow-up, which column and value mean the intervention group, the outcome column, the
-   baseline covariates, and the caliper. Ask for each; never fill one in yourself. Ask the user
+   baseline covariates, and the method: matching (with its caliper) or inverse probability
+   weighting (with its estimand, ATE or ATT). Ask for each; never fill one in yourself. Ask the user
    to confirm every covariate was measured before time zero (treatment start): never put a
    post-treatment variable in. Show the summary and choices_to_confirm; wait for a yes.
 8. check_balance with that confirmation_code. Show the stages (including how many patients were
    outside common support and trimmed), the PS model and the balance table.
 9. estimate_effect only if balance holds (every SMD < 0.1). If it does not, tell the user which
-   covariates are unbalanced and let them choose: another caliper, dropping a covariate, or stop.
+   covariates are unbalanced and let them choose: another caliper, the other method (matching or
+   weighting), dropping a covariate, or stop.
    Drop a covariate only if the user explicitly agrees to drop that one; never drop or swap one
    yourself, and say in the report which covariates were dropped to reach balance.
    Report every estimate with its 95% CI and the E-value, exactly as returned. Never present
@@ -117,7 +119,8 @@ STUDY = {"type": "object", "description": (
     "per patient. patient_id: column. treatment: {column, treated_value} (the value meaning the "
     "intervention group; all others are the comparator). outcome: {column, type: binary|continuous}. "
     "covariates: [baseline confounder columns]. covariates_before_time_zero: true only once the "
-    "user confirmed it. caliper: max match distance in SD of logit(PS), e.g. 0.2.")}
+    "user confirmed it. method: 'matching' or 'ipw' (the user's choice). caliper (matching only): max "
+    "match distance in SD of logit(PS), e.g. 0.2. estimand (ipw only): 'ATE' or 'ATT'.")}
 CODE = {"type": "string", "description": "From define_study for this exact study."}
 STUDY_TABLE = {"type": "object", "description": (
     "How to turn a built cohort into a study table; every value is the user's choice. "
@@ -415,7 +418,8 @@ def build_mcp(run: Runner, dialect: cd.Dialect = cd.DATABRICKS,
                 "sql": sql,
                 "next": ("Report these numbers. For the study, use for_define_study in define_study; "
                          "the design (question, follow-up), the covariates to adjust for and the "
-                         "caliper are still the user's to confirm there.")}
+                         "method (matching with a caliper, or weighting with an estimand) are still the user's to "
+                         "confirm there.")}
 
     @mcp.tool({"study": STUDY})
     def define_study(study: dict) -> dict[str, Any]:
@@ -430,7 +434,7 @@ def build_mcp(run: Runner, dialect: cd.Dialect = cd.DATABRICKS,
                 "sizes": sizes, "confirmation_code": sd.code(study),
                 "next": ("Ask the user about every item in choices_to_confirm as a question, and say "
                          "which ones you filled in yourself rather than the user: the covariates "
-                         "(and that each was measured before time zero) and the caliper are the "
+                         "(and that each was measured before time zero) and the method with its caliper or estimand are the "
                          "user's decisions. Call check_balance with the confirmation_code only after "
                          "the user has answered each one.")}
 
@@ -438,7 +442,8 @@ def build_mcp(run: Runner, dialect: cd.Dialect = cd.DATABRICKS,
     def check_balance(study: dict, confirmation_code: str) -> dict[str, Any]:
         """Step 7 (rwe-cohortstudy steps 4-6). Propensity score, common support (patients outside
         it are trimmed and counted), 1:1 nearest-neighbour matching on logit(PS) with the user's
-        caliper, and the balance table (SMD before and after). Read-only; no effect is estimated."""
+        caliper, or inverse probability weights (ATE or ATT) with effective sample sizes, and the
+        balance table (SMD before and after). Read-only; no effect is estimated."""
         err, loaded = _load(study, confirmation_code)
         if err:
             return err
@@ -451,7 +456,7 @@ def build_mcp(run: Runner, dialect: cd.Dialect = cd.DATABRICKS,
             "Show the user the stages, the PS model and the balance table. "
             + ("Balance holds: estimate_effect can run." if report["balanced"] else
                f"Balance does NOT hold for {report['unbalanced_covariates']}: do not estimate an "
-               "effect. Let the user choose: another caliper, dropping a covariate (only one the "
+               "effect. Let the user choose: another caliper, the other method, dropping a covariate (only one the "
                "user explicitly agrees to drop; never drop one yourself), or stop."))}
 
     @mcp.tool({"study": STUDY, "confirmation_code": CODE})

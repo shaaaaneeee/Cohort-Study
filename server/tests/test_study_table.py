@@ -149,7 +149,8 @@ def test_the_study_tools_accept_the_built_table(call):
                         "outcome": "o", "follow_up": "12 months"},
              "cohort_table": f["cohort_table"], "patient_id": f["patient_id"],
              "treatment": f["treatment"], "outcome": f["outcome"],
-             "covariates": f["covariate_columns"], "covariates_before_time_zero": True, "caliper": 0.2}
+             "covariates": f["covariate_columns"], "covariates_before_time_zero": True,
+             "method": "matching", "caliper": 0.2}
     d = call("define_study", study=study)
     assert d["ok"] and d["sizes"]["intervention"] == 3 and d["sizes"]["comparator"] == 3
 

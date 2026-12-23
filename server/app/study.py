@@ -6,8 +6,11 @@ Workflow (rwe-cohortstudy steps)            Here
   2-3 cohort and baseline covariates          the user's cohort table; the user confirms every
                                              covariate was measured before time zero
   4 propensity score                         propensity(): logistic regression, AUC
-  5 confounding adjustment                   match(): 1:1 nearest neighbour on logit(PS),
-                                             no replacement, caliper chosen by the user
+  5 confounding adjustment                   the user's choice of method:
+                                             match(): 1:1 nearest neighbour on logit(PS), no
+                                             replacement, caliper chosen by the user; or
+                                             ipw_weights(): inverse probability weighting, ATE
+                                             (stabilized) or ATT, as in rwe-cohortstudy 4.1-4.2
   6 balance diagnostics                      smd_table(): SMD per covariate, balanced if all < 0.1
   7 effect estimation                        effect(): binary -> OR (logistic, HC1), RR (modified
                                              Poisson, HC1), RD; continuous -> mean difference (HC1)
@@ -43,6 +46,8 @@ MIN_PER_GROUP = 10
 MAX_ROWS = 200_000
 PICO = ("question", "population", "intervention", "comparator", "outcome", "follow_up")
 OUTCOME_TYPES = ("binary", "continuous")
+METHODS = ("matching", "ipw")
+ESTIMANDS = ("ATE", "ATT")
 
 
 class StudyError(ValueError):
@@ -87,10 +92,19 @@ def problems(study: Any) -> list[str]:
         out.append("The user must confirm every covariate was measured before time zero "
                    "(covariates_before_time_zero: true). Post-treatment variables must never go "
                    "into the propensity model (guardrail 1). Ask; do not assume.")
-    cal = study.get("caliper")
-    if not isinstance(cal, (int, float)) or isinstance(cal, bool) or not 0 < cal <= 1:
-        out.append("caliper is the user's choice: maximum match distance in SD of logit(PS), "
-                   "between 0 and 1 (0.1-0.2 is typical). Ask; do not choose it.")
+    method = study.get("method")
+    if method not in METHODS:
+        out.append("method is the user's choice: 'matching' (1:1 on the propensity score, drops "
+                   "unmatched patients) or 'ipw' (weights every patient; often balances small "
+                   "groups better). Ask; do not choose it.")
+    if method == "matching":
+        cal = study.get("caliper")
+        if not isinstance(cal, (int, float)) or isinstance(cal, bool) or not 0 < cal <= 1:
+            out.append("caliper is the user's choice: maximum match distance in SD of logit(PS), "
+                       "between 0 and 1 (0.1-0.2 is typical). Ask; do not choose it.")
+    if method == "ipw" and study.get("estimand") not in ESTIMANDS:
+        out.append("estimand is the user's choice: 'ATE' (effect if everyone were treated vs no one) "
+                   "or 'ATT' (effect in the kind of patients who joined). Ask; do not choose it.")
     if isinstance(o, dict) and isinstance(covs, list):
         cols = [study.get("patient_id"), (t or {}).get("column") if isinstance(t, dict) else None,
                 o.get("column")]
@@ -124,8 +138,7 @@ def describe(study: dict) -> dict[str, Any]:
                  f"= {o['column']} ({o['type']})."),
         "baseline_covariates": study["covariates"],
         "method": (f"Propensity score by logistic regression on the covariates; patients outside "
-                   f"common support trimmed; 1:1 nearest-neighbour matching on logit(PS) without "
-                   f"replacement, caliper {study['caliper']} SD; balance required (every SMD < "
+                   f"common support trimmed; {_adjustment(study)}; balance required (every SMD < "
                    f"{SMD_LIMIT}) before any effect; "
                    + ("odds ratio, risk ratio and risk difference" if o["type"] == "binary"
                       else "mean difference")
@@ -138,8 +151,17 @@ def choices(study: dict) -> list[str]:
         f"Intervention group: {study['treatment']['column']} = {study['treatment']['treated_value']!r}",
         f"Outcome: {study['outcome']['column']}, analysed as {study['outcome']['type']}",
         f"Baseline covariates (all measured before time zero): {study['covariates']}",
-        f"Caliper: {study['caliper']} SD of logit(PS)",
+        (f"Method: 1:1 matching, caliper {study['caliper']} SD of logit(PS)" if study["method"] == "matching"
+         else f"Method: inverse probability weighting, estimand {study['estimand']}"),
     ]
+
+
+def _adjustment(study: dict) -> str:
+    if study["method"] == "matching":
+        return (f"1:1 nearest-neighbour matching on logit(PS) without replacement, caliper "
+                f"{study['caliper']} SD")
+    return ("inverse probability weighting, "
+            + ("stabilized ATE weights" if study["estimand"] == "ATE" else "ATT weights"))
 
 
 # ---------------------------------------------------------------- data
@@ -252,38 +274,63 @@ def match(df: pd.DataFrame, caliper: float) -> pd.DataFrame:
     return out
 
 
-def smd(x: pd.Series, t: pd.Series) -> float:
+def smd(x: pd.Series, t: pd.Series, w: pd.Series | None = None) -> float:
+    """SMD as in rwe-cohortstudy 5.1 (weighted when w is given)."""
     a, b = x[t == 1], x[t == 0]
     if len(a) < 2 or len(b) < 2:
         return float("nan")
+    wa = np.ones(len(a)) if w is None else w[t == 1].to_numpy()
+    wb = np.ones(len(b)) if w is None else w[t == 0].to_numpy()
+    pa, pb = np.average(a, weights=wa), np.average(b, weights=wb)
     if set(x.unique()) <= {0.0, 1.0}:
-        pa, pb = a.mean(), b.mean()
         v = (pa * (1 - pa) + pb * (1 - pb)) / 2
-    else:
-        pa, pb = a.mean(), b.mean()
+    elif w is None:
         v = (a.var() + b.var()) / 2
+    else:
+        v = (np.average((a - pa) ** 2, weights=wa) + np.average((b - pb) ** 2, weights=wb)) / 2
     return float((pa - pb) / math.sqrt(v)) if v > 0 else 0.0
 
 
-def smd_table(x_all: pd.DataFrame, t_all: pd.Series, x_m: pd.DataFrame, t_m: pd.Series) -> list[dict]:
+def ipw_weights(t: np.ndarray, ps: np.ndarray, estimand: str) -> np.ndarray:
+    """rwe-cohortstudy 4.1-4.2: stabilized ATE weights, or ATT weights."""
+    if estimand == "ATT":
+        return np.where(t == 1, 1.0, ps / (1 - ps))
+    p = t.mean()
+    return np.where(t == 1, p / ps, (1 - p) / (1 - ps))
+
+
+def ess(w: np.ndarray) -> float:
+    """Effective sample size of a weighted group (Kish)."""
+    return float(w.sum() ** 2 / (w ** 2).sum()) if len(w) else 0.0
+
+
+def smd_table(x_all: pd.DataFrame, t_all: pd.Series, x_m: pd.DataFrame, t_m: pd.Series,
+              w_m: pd.Series | None = None) -> list[dict]:
     rows = []
     for c in x_all.columns:
-        after = smd(x_m[c], t_m)
+        after = smd(x_m[c], t_m, w_m)
         rows.append({"covariate": c, "smd_before": round(smd(x_all[c], t_all), 3),
                      "smd_after": round(after, 3),
                      "balanced": bool(not math.isnan(after) and abs(after) < SMD_LIMIT)})
     return rows
 
 
-def table_one(x: pd.DataFrame, t: pd.Series) -> list[dict]:
+def table_one(x: pd.DataFrame, t: pd.Series, w: pd.Series | None = None) -> list[dict]:
+    """Mean (SD) or % per group; weighted means and SDs when w is given."""
     rows = []
+    w = pd.Series(1.0, index=x.index) if w is None else w
+
+    def stat(v: pd.Series, wt: pd.Series) -> tuple[float, float]:
+        mu = float(np.average(v, weights=wt))
+        return mu, float(np.sqrt(np.average((v - mu) ** 2, weights=wt)))
+
     for c in x.columns:
-        a, b = x[c][t == 1], x[c][t == 0]
+        (ma, sa), (mb, sb) = stat(x[c][t == 1], w[t == 1]), stat(x[c][t == 0], w[t == 0])
         if set(x[c].unique()) <= {0.0, 1.0}:
-            rows.append({"covariate": c, "intervention": f"{a.mean():.1%}", "comparator": f"{b.mean():.1%}"})
+            rows.append({"covariate": c, "intervention": f"{ma:.1%}", "comparator": f"{mb:.1%}"})
         else:
-            rows.append({"covariate": c, "intervention": f"{a.mean():.2f} ({a.std():.2f})",
-                         "comparator": f"{b.mean():.2f} ({b.std():.2f})"})
+            rows.append({"covariate": c, "intervention": f"{ma:.2f} ({sa:.2f})",
+                         "comparator": f"{mb:.2f} ({sb:.2f})"})
     return rows
 
 
@@ -300,17 +347,18 @@ def evalue(rr: float, lo: float, hi: float) -> dict[str, float]:
 
 
 def effect(m: pd.DataFrame, x_m: pd.DataFrame, covariates: list[str], outcome_type: str) -> dict:
-    """Outcome model on the matched sample, adjusted for the covariates (doubly robust),
-    robust HC1 standard errors."""
+    """Outcome model on the matched or weighted sample (weights in m._w; 1 when matched),
+    adjusted for the covariates (doubly robust), robust HC1 standard errors."""
     import statsmodels.api as sm
 
     xr = sm.add_constant(_drop_one_level(x_m, covariates), has_constant="add")
     xr.insert(1, "_t", m["_t"].to_numpy())
     y = m["_y"].to_numpy()
+    w = m["_w"].to_numpy() if "_w" in m else np.ones(len(m))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         if outcome_type == "continuous":
-            fit = sm.OLS(y, xr).fit(cov_type="HC1")
+            fit = sm.WLS(y, xr, weights=w).fit(cov_type="HC1")
             b, (lo, hi), p = fit.params["_t"], fit.conf_int().loc["_t"], fit.pvalues["_t"]
             sd = float(np.sqrt((m.loc[m._t == 1, "_y"].var() + m.loc[m._t == 0, "_y"].var()) / 2))
             # E-value for a continuous outcome: RR ~ exp(0.91 * d) (VanderWeele & Ding 2017)
@@ -319,15 +367,15 @@ def effect(m: pd.DataFrame, x_m: pd.DataFrame, covariates: list[str], outcome_ty
             return {"mean_difference": _ci(b, lo, hi), "p_value": round(float(p), 4),
                     "sensitivity": evalue(to_rr(b), *sorted((to_rr(lo), to_rr(hi))))}
         try:
-            logit = sm.GLM(y, xr, family=sm.families.Binomial()).fit(cov_type="HC1")
-            pois = sm.GLM(y, xr, family=sm.families.Poisson()).fit(cov_type="HC1")
+            logit = sm.GLM(y, xr, family=sm.families.Binomial(), freq_weights=w).fit(cov_type="HC1")
+            pois = sm.GLM(y, xr, family=sm.families.Poisson(), freq_weights=w).fit(cov_type="HC1")
         except Exception as e:
             raise StudyError([f"The outcome model could not be fitted: {type(e).__name__}."]) from e
     or_ci = logit.conf_int().loc["_t"]
     rr_ci = pois.conf_int().loc["_t"]
     rr, rr_lo, rr_hi = (math.exp(v) for v in (pois.params["_t"], *rr_ci))
-    p1 = float(logit.predict(xr.assign(_t=1)).mean())
-    p0 = float(logit.predict(xr.assign(_t=0)).mean())
+    p1 = float(np.average(logit.predict(xr.assign(_t=1)), weights=w))
+    p0 = float(np.average(logit.predict(xr.assign(_t=0)), weights=w))
     return {
         "odds_ratio": _ci(math.exp(logit.params["_t"]), math.exp(or_ci[0]), math.exp(or_ci[1])),
         "risk_ratio": _ci(rr, rr_lo, rr_hi),
@@ -353,9 +401,22 @@ def analyse(df: pd.DataFrame, sizes: dict[str, int], study: dict) -> dict[str, A
     df = df.assign(_ps=ps)
     lo, hi, inside = common_support(df["_t"].to_numpy(), ps)
     trimmed = df[inside]
-    m = match(trimmed, study["caliper"])
+    if study["method"] == "matching":
+        m = match(trimmed, study["caliper"]).assign(_w=1.0)
+        adjusted = {"stage": "Matched 1:1", "patients": len(m), "pairs": len(m) // 2,
+                    "unmatched_intervention": int(trimmed["_t"].sum()) - len(m) // 2}
+        enough = len(m) >= 2 * MIN_PER_GROUP
+    else:
+        t = trimmed["_t"].to_numpy()
+        w = ipw_weights(t, trimmed["_ps"].to_numpy(), study["estimand"])
+        m = trimmed.assign(_w=w)
+        e1, e0 = ess(w[t == 1]), ess(w[t == 0])
+        adjusted = {"stage": f"Weighted (IPW, {study['estimand']})", "patients": len(m),
+                    "effective_sample_size": {"intervention": round(e1, 1), "comparator": round(e0, 1)},
+                    "largest_weight": round(float(w.max()), 2)}
+        enough = min(e1, e0) >= MIN_PER_GROUP
     x_m = x.loc[m.index]
-    balance = smd_table(x, df["_t"], x_m, m["_t"])
+    balance = smd_table(x, df["_t"], x_m, m["_t"], m["_w"] if study["method"] == "ipw" else None)
     unbalanced = [r["covariate"] for r in balance if not r["balanced"]]
     stages = [
         {"stage": "Cohort table", "patients": sizes["cohort"]},
@@ -364,8 +425,7 @@ def analyse(df: pd.DataFrame, sizes: dict[str, int], study: dict) -> dict[str, A
          "removed": sizes["missing_values_excluded"]},
         {"stage": "Inside common support of the propensity score", "patients": int(inside.sum()),
          "removed": int((~inside).sum())},
-        {"stage": "Matched 1:1", "patients": len(m), "pairs": len(m) // 2,
-         "unmatched_intervention": int(trimmed["_t"].sum()) - len(m) // 2},
+        adjusted,
     ]
     return {
         "m": m, "x_m": x_m,
@@ -376,9 +436,9 @@ def analyse(df: pd.DataFrame, sizes: dict[str, int], study: dict) -> dict[str, A
                                  "common_support": [round(lo, 4), round(hi, 4)],
                                  "outside_common_support": int((~inside).sum())},
             "table_one_before": table_one(x, df["_t"]),
-            "table_one_after": table_one(x_m, m["_t"]),
+            "table_one_after": table_one(x_m, m["_t"], m["_w"]),
             "balance": balance,
-            "balanced": not unbalanced and len(m) >= 2 * MIN_PER_GROUP,
+            "balanced": not unbalanced and enough,
             "unbalanced_covariates": unbalanced,
             "descriptive_only_unadjusted": {
                 "intervention_mean_outcome": round(float(df.loc[df._t == 1, "_y"].mean()), 4),

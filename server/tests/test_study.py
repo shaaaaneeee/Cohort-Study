@@ -81,7 +81,7 @@ STUDY_A = {"design": DESIGN, "cohort_table": f"{S}.programme_cohort", "patient_i
            "treatment": {"column": "enrolled", "treated_value": "Programme A"},
            "outcome": {"column": "ed_visit", "type": "binary"},
            "covariates": ["age", "sex", "smoker"], "covariates_before_time_zero": True,
-           "caliper": 0.2}
+           "method": "matching", "caliper": 0.2}
 
 STUDY_B = {"design": {**DESIGN, "question": "Does drug A change readmission?",
                       "intervention": "Drug A", "comparator": "No drug A"},
@@ -89,7 +89,7 @@ STUDY_B = {"design": {**DESIGN, "question": "Does drug A change readmission?",
            "treatment": {"column": "drug_a", "treated_value": 1},
            "outcome": {"column": "readmitted", "type": "binary"},
            "covariates": ["age_years", "gender", "smokes"], "covariates_before_time_zero": True,
-           "caliper": 0.2}
+           "method": "matching", "caliper": 0.2}
 
 
 def tools(client) -> set[str]:
@@ -127,7 +127,7 @@ def test_define_returns_summary_choices_and_code(client):
     assert out["ok"]
     assert out["confirmation_code"] == sd.code(STUDY_A)
     assert out["sizes"]["analysed"] == 1200
-    assert any("Caliper: 0.2" in c for c in out["choices_to_confirm"])
+    assert any("caliper 0.2" in c for c in out["choices_to_confirm"])
 
 
 def test_steps_need_the_confirmation_code(client):
@@ -188,3 +188,26 @@ def test_decimal_numbers_from_the_warehouse_stay_numeric():
     x = sd.design_matrix(df, ["age", "sex", "flag"])
     assert list(x.columns) == ["age", "sex=F", "sex=M", "flag"]
     assert x["age"].tolist() == [60.0, 71.0, 55.0]
+
+
+def test_method_is_the_users_choice(client):
+    s = {k: v for k, v in STUDY_A.items() if k not in ("method", "caliper")}
+    out = call(client, "define_study", study=s)
+    assert not out["ok"] and "method is the user's choice" in " ".join(out["problems"])
+    out = call(client, "define_study", study={**s, "method": "ipw"})
+    assert not out["ok"] and "estimand is the user's choice" in " ".join(out["problems"])
+
+
+@pytest.mark.parametrize("estimand", ["ATE", "ATT"])
+def test_ipw_balances_and_recovers_the_effect(client, estimand):
+    s = {k: v for k, v in STUDY_A.items() if k != "caliper"} | {"method": "ipw", "estimand": estimand}
+    code = call(client, "define_study", study=s)["confirmation_code"]
+    bal = call(client, "check_balance", study=s, confirmation_code=code)
+    assert bal["ok"] and bal["balanced"], bal["balance"]
+    st = bal["stages"][-1]
+    assert st["stage"] == f"Weighted (IPW, {estimand})" and st["effective_sample_size"]["intervention"] > 100
+    eff = call(client, "estimate_effect", study=s, confirmation_code=code)
+    lo, hi = eff["effect"]["risk_ratio"]["ci95"]
+    assert hi < 1 and lo < 0.5 < hi  # true RR 0.50
+    assert eff["effect"]["sensitivity"]["evalue_point"] > 1
+
